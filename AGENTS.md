@@ -548,6 +548,13 @@ follow-ups, not completed fixes or reopened numerical acceptance umbrellas.
   seven existing persistence checks, 566 app tests, lint/build and diff checks pass.
   See the [five-workflow review](docs/analysis/workflow-review-2026-10-31.md).
 
+### Review preparation
+
+- [x] **Repository review plan (2026-12-29).** The [review map](docs/review/README.md)
+  links 18 functional workflows to 17 technical areas, with source and test
+  references and a checklist for each part. This records preparation only.
+  The review checks and final acceptance A1–A5 remain open.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

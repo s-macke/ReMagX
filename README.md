@@ -41,6 +41,7 @@ exports the static site plus engine artifacts. Local builds do not require Docke
 
 ## Documentation
 
+- [Review plan](docs/review/README.md) with [functional](docs/review/functional.md) and [technical](docs/review/technical.md) checklists
 - `AGENTS.md`: rules for contributors and agents, and the checklist of done and open work
 - `engine/NATIVE_PROJECT.md`: native JSON document support and its remaining validation boundaries
 
