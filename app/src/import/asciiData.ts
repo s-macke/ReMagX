@@ -2,7 +2,7 @@
 // ASCII exports (legacy "Save diagram data", "Export Table as ASCII").
 
 import type { Dataset, Polarization, Project } from '../model/project'
-import { wavelengthFromEnergy } from '../model/units'
+import { qzFromAngle } from '../model/units'
 
 export type Separator = 'whitespace' | 'tab' | 'comma' | 'semicolon'
 
@@ -99,14 +99,17 @@ export function buildDataset(table: AsciiTable, roles: ColumnRole[], meta: Datas
   const energies = column('energy')
   const constant = energies?.length && energies.every(value => Math.abs(value - energies[0]) <= .001)
   const energy = constant ? energies[0] : meta.energy
-  const theta = column('theta')
-  const k0 = (2 * Math.PI) / wavelengthFromEnergy(energy)
-  const qz = column('qz') ?? theta?.map((t) => 2 * k0 * Math.sin((t * Math.PI) / 180))
+  const scanEnergies = constant ? undefined : energies
+  const qz = column('qz') ?? column('theta')?.map((theta, i) => {
+    const rowEnergy = scanEnergies?.[i] ?? energy
+    if (!(rowEnergy > 0)) throw new Error(`Line ${table.lineNumbers[i]} needs a positive energy to convert theta to Qz.`)
+    return qzFromAngle(theta, rowEnergy)
+  })
   if (!qz) throw new Error('Choose a column for Qz or theta.')
   if (qz.some((v) => !Number.isFinite(v))) throw new Error('Some rows have no value in the Qz/theta column.')
 
   const columns: Dataset['columns'] = { qz }
-  if (energies && !constant) columns.energy = energies
+  if (scanEnergies) columns.energy = scanEnergies
   for (const role of ['reflectivity', 'reflectivityPlus', 'reflectivityMinus', 'asymmetry', 'electronYield'] as const) {
     const values = column(role)
     if (values) columns[role] = values

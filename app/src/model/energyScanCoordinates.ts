@@ -1,6 +1,6 @@
 import type { OpticalTable } from '../import/tables'
 import type { Project } from './project'
-import { HC_EV_ANGSTROM } from './units'
+import { qzFromAngle } from './units'
 
 // Unit1.cpp Button24Click and MaterialConstantsHelper.cpp GetMaximumEnergyRange.
 // Button3Click and Button24Click both read EScanFrame CheckBox5 (usemeasurementqz).
@@ -50,9 +50,7 @@ export function prepareEnergyCoordinates(project: Project, tables: OpticalTable[
   for (let current = minimum; current <= maximum; current += step) {
     if (energy.length >= 1000002 || current + step <= current) throw new Error('Energy scan exceeds the supported point limit.')
     energy.push(current)
-    qz.push(scan.fixed === 'angle'
-      ? 2 * (2 * Math.PI / (HC_EV_ANGSTROM / current)) * Math.sin(scan.angle / 180 * Math.PI)
-      : scan.qz)
+    qz.push(scan.fixed === 'angle' ? qzFromAngle(scan.angle, current) : scan.qz)
   }
   if (!qz.every(Number.isFinite)) throw new Error('Prepared energy-scan qz values exceed the supported numerical range.')
   return { energy, qz }

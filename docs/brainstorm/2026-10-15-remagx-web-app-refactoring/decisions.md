@@ -1842,3 +1842,15 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   the active edits, Undo/Redo and the IndexedDB recovery copy. The strict
   gate passed on 99 private inputs, and 978 public parser comparisons passed.
   OS-specific picker dialogs and cross-tab coordination were outside the check.
+
+- 2026-12-30 — Follow-up on 10c507d, finding 24. LoadASCIIForm.cpp
+  accepts qz directly and collapses nearly constant energy columns to
+  the first energy. The web theta role now shares the fixed-angle scan
+  formula in Unit1.cpp with the generated energy grid. Use each retained
+  energy, with a line error for nonpositive energy during conversion.
+  Computed qz for 10° at 700 and 900 eV is 0.12320124103443594 and
+  0.15840159561570336 Å⁻¹. Chromium preserved both values in JSON and
+  matched the explicit-coordinate worker objective. A temporary adapter
+  using unchanged Variablen.cpp and the original fixed-angle expression
+  passed D-23 for the two reported points, 5,054 further angle/energy
+  pairs and 361 near-constant samples. No saved project is rewritten.

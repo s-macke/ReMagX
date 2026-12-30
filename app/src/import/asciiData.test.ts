@@ -34,6 +34,31 @@ describe('ASCII data import', () => {
     expect(dataset.columns.qz[0]).toBeCloseTo(2 * k0 * 0.5, 12)
   })
 
+  it('uses the energy of each theta measurement and preserves explicit qz coordinates', () => {
+    const table = parseAsciiTable('10 700 .1 .02\n10 900 .2 .03\n30 700 .3 .04\n',
+      { startLine: 1, separator: 'whitespace', decimalComma: false })
+    const settings = { ...meta, energy: 800 }
+    const data = buildDataset(table, ['theta', 'energy', 'reflectivity', 'ignore'], settings)
+    expect(data.energy).toBe(800)
+    expect(data.columns.energy).toEqual([700, 900, 700])
+    expect(data.columns.qz[0]).toBeCloseTo(.12320124103443594, 15)
+    expect(data.columns.qz[1]).toBeCloseTo(.15840159561570336, 15)
+    expect(data.columns.qz[2]).toBeCloseTo(2 * Math.PI / (12398.326 / 700), 15)
+    expect(buildDataset(table, ['theta', 'energy', 'reflectivity', 'qz'], settings).columns.qz).toEqual([.02, .03, .04])
+  })
+
+  it('converts a collapsed scan at its first energy and identifies invalid row energies', () => {
+    const importAt = (last: number) => buildDataset(parseAsciiTable(`# header\n10 700\n10 ${last}\n`,
+      { startLine: 1, separator: 'whitespace', decimalComma: false }), ['theta', 'energy'], meta)
+    const constant = importAt(700.0009)
+    expect(constant.energy).toBe(700)
+    expect(constant.columns.energy).toBeUndefined()
+    expect(constant.columns.qz[1]).toBe(constant.columns.qz[0])
+    expect(constant.columns.qz[0]).toBeCloseTo(.12320124103443594, 15)
+    expect(importAt(700.0011).columns.qz[1]).toBeGreaterThan(constant.columns.qz[0])
+    for (const energy of [0, -1]) expect(() => importAt(energy)).toThrow(/Line 3.*positive energy/)
+  })
+
   it('requires a qz or theta column', () => {
     const table = parseAsciiTable('1 2\n', { startLine: 1, separator: 'whitespace', decimalComma: false })
     expect(() => buildDataset(table, ['reflectivity', 'ignore'], meta)).toThrow(/Qz or theta/)

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect } from './fixtures'
+import { test, expect, loadEnergyTables } from './fixtures'
 import { createDefaultProject } from '../src/model/defaults'
 import type { Dataset, Project } from '../src/model/project'
 import type { Page } from '@playwright/test'
@@ -196,6 +196,43 @@ test('ASCII preview handles a large scan, identifies missing beam values and rou
   await page.getByRole('button', { name: 'χ²', exact: true }).click()
   await expect(page.locator('#section-fit-start-stop')).toContainText('χ² of the current')
   expect(Number(await page.locator('.fit-status dd').last().textContent())).toBeCloseTo(6.4667245187107554, 12)
+})
+
+test('ASCII theta scans save per-row qz and reproduce the explicit-coordinate energy objective', async ({ page }) => {
+  const project = createDefaultProject()
+  project.experiment.energy = 800
+  await open(page, project, 'angles.json')
+  await loadEnergyTables(page)
+  await page.getByRole('button', { name: 'File', exact: true }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('menuitem', { name: /Import Datasets/ }).click()
+  await (await chooser).setFiles({ name: 'theta.dat', mimeType: 'text/plain', buffer: Buffer.from('10 700 .1\n10 900 .2\n') })
+  const dialog = page.getByRole('dialog', { name: /ASCII File Properties/ })
+  await dialog.getByLabel('meaning of column 1').selectOption('theta')
+  await dialog.getByLabel('meaning of column 2').selectOption('energy')
+  await dialog.getByLabel('meaning of column 3').selectOption('reflectivity')
+  await dialog.getByRole('button', { name: 'Ok' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save (Ctrl+S)' }).click()
+  const saved: Project = JSON.parse(await readFile(await (await download).path(), 'utf8'))
+  const columns = saved.datasets[0].columns
+  expect(columns.energy).toEqual([700, 900])
+  const original = [.12320124103443594, .15840159561570336]
+  original.forEach((value, i) => expect(columns.qz[i]).toBeCloseTo(value, 15))
+
+  const evaluate = async () => {
+    await page.getByRole('tab', { name: 'Fit', exact: true }).click()
+    const section = page.getByRole('button', { name: 'Start / Stop' })
+    if (await section.getAttribute('aria-expanded') !== 'true') await section.click()
+    await page.getByRole('button', { name: 'χ²', exact: true }).click()
+    await expect(page.locator('#section-fit-start-stop')).toContainText('χ² of the current')
+    return Number(await page.locator('.fit-status dd').last().textContent())
+  }
+  const fromTheta = await evaluate()
+  expect(fromTheta).toBeGreaterThan(0)
+  columns.qz = original
+  await open(page, saved, 'explicit.json')
+  expect(await evaluate()).toBeCloseTo(fromTheta, 12)
 })
 
 test('adding resolution at zero and checking intensity scaling create correctly bounded real fit variables', async ({ page }) => {

@@ -8,3 +8,9 @@ export const HC_EV_ANGSTROM = 12398.326
 export function wavelengthFromEnergy(energy: number): number {
   return HC_EV_ANGSTROM / energy
 }
+
+// Fixed-angle scan geometry in Unit1.cpp. Energy in eV, theta in degrees.
+export function qzFromAngle(theta: number, energy: number): number {
+  const wavevector = 2 * Math.PI / wavelengthFromEnergy(energy)
+  return 2 * wavevector * Math.sin(theta / 180 * Math.PI)
+}

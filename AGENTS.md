@@ -639,6 +639,12 @@ leave A1–A5 open.
   check. All 978 public import comparisons, 23 Chromium checks, 592 app
   tests, lint, build and the schema check pass.
 
+- [x] **24 — Convert imported theta with each row's energy.**
+  ASCII imports and fixed-angle energy scans share the same conversion.
+  Explicit qz values and the original constant-column rule are preserved.
+  All 5,417 coordinates matched the original geometry at D-23. The two
+  ASCII Chromium checks, 594 app tests, lint and build pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the
