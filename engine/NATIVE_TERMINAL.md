@@ -62,10 +62,12 @@ Element preparation samples each profile through the existing native density ker
 using the D-41 double-erf lookup, then combines saved f1/f2 and magnetic factors
 through the shared optical kernel. The original fixed-step grid, thickest-profile
 roughness margin, tolerance-based layer reduction and final-sample replacement
-are retained; no values are rounded. Manual Matrix calculations preserve saved scattering
-tensors (absent tensors start at zero), and every generated tensor is classified
-anisotropic, including boundaries. Density batches hold at most 256 values per
-element. Compound multilayer patterns and compound segmentation/profile settings
+are retained without rounding. Manual Matrix calculations preserve explicitly
+supplied scattering tensors and construct missing tensors from the stored
+factors, magnetization and direction before scripts and broadening. This
+includes legacy element profiles with no tensor field. Every generated tensor
+is classified anisotropic, including boundaries. Density batches hold at most
+256 values per element. Compound multilayer patterns and compound segmentation/profile settings
 do not apply to this conversion. Each broadened energy sample regenerates its
 stack at that energy. Empty/invalid density profiles,
 nonadvancing/excessive grids and single-row conversion reject before curve output.
@@ -110,9 +112,12 @@ are appended without case folding or path rewriting. Tables are loaded once per
 name and refreshed in stored layer order before multilayer expansion. Scalar
 and tensor interpolation use the shared native lookup with per-table cursors.
 
-Missing/empty/out-of-range primary tables retain saved optical fields and tensor
-classification, with stderr warnings. Successful primary lookups replace scalar
-values; absent magnetic companions clear magnetic constants. Nonempty `.e`
+For automatic `-refl` and `-dicrefl`, the terminal checks every layer's primary
+`.db` at the nominal energy before running scripts or broadening. Missing,
+empty or out-of-range primary data cause exit status 1 and empty stdout. If a
+later broadened sample leaves the range, it retains the previous optical state
+with a warning. A successful primary lookup replaces scalar values and clears
+magnetic constants when the magnetic companion is missing. Nonempty `.e`
 companions supply anisotropic tensors, including the original zero lookup outside
 the companion's range. Missing `.e` companions cause scalar tensor construction
 only after a successful primary refresh. Manual mode ignores all table files and
@@ -126,13 +131,16 @@ side of the edge. Diagnostics do not echo file contents.
 Unreadable/nonregular table files fail explicitly.
 
 Automatic element constants use exact-name `.ff` and `.ffm` files from the same
-working directory. Missing/empty/out-of-range primary data retain existing factors
-and scattering tensors with a warning. Successful refresh clears absent magnetic
-factors and constructs current scattering tensors with the global direction,
-magnetization and tensor settings. Factors, tensors and interpolation cursors carry
-between energy samples. A nonempty `.F` companion replaces all nine complex components of the selected
-element tensor (D-45). Other elements remain independent; out-of-range `.F`
-lookup supplies zeros, while a skipped primary retains the saved tensor.
+working directory. Each element needs a nonempty primary `.ff` covering the
+nominal energy after the optional Chantler fallback. An unavailable primary
+causes exit status 1 and empty stdout. Subsequent out-of-range broadened
+samples retain the prior factors and tensors with a warning. A successful
+refresh clears absent magnetic factors and constructs scattering tensors
+with the global direction, magnetization and tensor settings. Factors,
+tensors and interpolation cursors carry between energy samples. A nonempty
+`.F` companion replaces all nine complex components of the selected element
+tensor (D-45). Other elements remain independent. An out-of-range `.F`
+lookup supplies zeros. A companion alone cannot replace a required primary.
 
 With `useChantlerDatabase`, missing/empty `.ff` data fall back to the same embedded
 asset as the web app. Nonempty local data take precedence even outside their range;
@@ -145,13 +153,15 @@ source or network fetch is needed. D-37 permits redistribution; D-38 uses only t
 copyright notice in the source asset and embedded binary. Manual mode ignores all
 files and the database fallback.
 
-The terminal preserves the original command's coordinate convention:
+The terminal uses the following coordinate conventions.
 
-- Generated grids have `points` entries from zero through `qzMax`, inclusive;
-  `qzMin` is ignored. The web UI uses its separate existing grid convention.
+- Generated grids follow the working 2.6.1 server and the web UI. For each
+  index from 1 through `points`, use `qzMin + index/points * (qzMax - qzMin)`.
+  A four-point grid from 0.16 to 0.20 samples 0.17, 0.18, 0.19 and 0.20.
 - Dataset grids retain order, duplicates and negative coordinates. The terminal
-  adds the saved `qzShift` once, including shifts smaller than 1e-10, matching the
-  original terminal's direct addition. No data column or saved project is changed.
+  adds the saved `qzShift` once, including shifts smaller than 1e-10. The extra
+  application of this shift in the working original remains a separate A4
+  discrepancy. No data column or saved project is changed.
 - `-refl` prints `qz R`; `-dicrefl` prints `qz Rp Rm`. Output uses the classic locale
   and 17 significant digits, sufficient to recover each double without reducing
   it to measurement precision. There are no headers or progress messages on stdout.
@@ -203,6 +213,14 @@ Validation uses public synthetic projects only:
 ```sh
 node app/scripts/test-native-terminal.mjs build/engine/remagx-terminal build/wasm
 ```
+
+The 2026-12-30 check covers 307 native versus WASM comparisons (3,926
+values), 82 explicit JSON primary-table failures and direct `.all` checks.
+The manual Fe Matrix case starts with scalar factors only. Both commands
+must produce the original nonzero intensity at 0.20 Å⁻¹ and sample the same
+four coordinates as 2.6.1. Enabling automatic optics without a matching
+`.ff` must fail before printing a curve. The zero-incidence regression uses
+an explicit measured grid that still contains zero.
 
 Historical pre-D-44 checks compared 275 cases and 2,903 output values with actual WASM through the production web
 preparation at unchanged D-23 tolerance. They cover all three solvers, both modes,

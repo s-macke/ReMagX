@@ -1773,3 +1773,22 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   state matched across 99 private inputs plus six synthetic projects (178,236
   tensor components). Segmentation matched on 48 stacks (31,534 values).
   The separate strict import check passed for all 99 private projects.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, findings 08, 19 and 20.
+  The working 2.6.1 server's ButtonReflectivity and ButtonDicReflectivity
+  sample j = 1..N and call SetOC before simulation. This corrects the
+  earlier D-35 implementation notes based on the older terminal source.
+  Require a primary .db or .ff for each stored layer or element at nominal
+  energy. Preserve the approved Chantler fallback and subsequent partial
+  refresh during broadening. A missing, empty or out-of-range primary fails
+  without curve output. Manual element scans reconstruct missing tensors
+  before Lua or broadening. An explicit JSON tensor remains authoritative.
+  On synthetic manual Fe Matrix, Parratt, nonzero-minimum and duplicate-edge
+  examples, both commands matched 2.6.1 at printed precision. All coordinates
+  and 48 intensities agreed with the 2.6 double reference at D-23. Matrix at
+  qz 0.2 returned 0.00039451511644084065. Both commands rejected missing
+  .ff and .db inputs as in 2.6.1. The separate A4 measured qz discrepancy
+  remains open. Standalone initialization passed 131 fit cases. The native
+  checks also passed 204 curve/error comparisons, 52 serial datasets, 48
+  seven-candidate sequences, 15 tensor cases, 259 fit-space and 186 parameter
+  cases, the fit capability gate, 110 dataset and 75 Lua parity cases.

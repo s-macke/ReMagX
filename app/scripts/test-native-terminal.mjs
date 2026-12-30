@@ -41,8 +41,9 @@ const server = await createServer({ root: resolve(root, 'app'), configFile: fals
 const directory = await mkdtemp(resolve(tmpdir(), 'remagx-native-terminal-'))
 try {
   const { resolveChantlerTables } = await server.ssrLoadModule('/src/model/chantlerTables.ts')
-  const { storedOpticalState } = await server.ssrLoadModule('/src/model/storedOpticalState.ts')
+  const { prepareProjectOptics } = await server.ssrLoadModule('/src/model/projectOptics.ts')
   const { createDefaultProject } = await server.ssrLoadModule('/src/model/defaults.ts')
+  const { prepareQzCoordinates } = await server.ssrLoadModule('/src/model/parrattRequest.ts')
   const { postprocessDatasetColumns } = await server.ssrLoadModule('/src/model/datasetPostprocessing.ts')
   const { calculateRealCurve } = await server.ssrLoadModule('/src/model/realCalculation.ts')
   const { parseOpticalTable } = await server.ssrLoadModule('/src/import/tables.ts')
@@ -63,18 +64,27 @@ try {
   base.sample.layers[1].betaMag = 4e-7
   base.sample.layers[1].magnetization = { gamma: 37, phi: 63 }
   const filename = resolve(directory, 'public-synthetic.json')
-  let comparisons = 0, values = 0
+  let comparisons = 0, values = 0, primaryFailures = 0
   function run(args) {
     return spawnSync(executable, args, { cwd: directory, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 10000 })
   }
+  async function rejectPrimary(project, dichroic) {
+    const text = JSON.stringify(project)
+    await writeFile(filename, text)
+    const actual = run([dichroic ? '-dicrefl' : '-refl', filename])
+    assert.equal(actual.status, 1, actual.stderr || String(actual.error))
+    assert.equal(actual.stdout, '', 'Missing primary data must not produce partial results')
+    assert.match(actual.stderr, project.sample.mode === 'element' ? /primary \.ff table/ : /primary \.db table/)
+    assert.equal(await readFile(filename, 'utf8'), text)
+    primaryFailures++
+  }
+
   async function compare(project, dichroic, tables = []) {
     const text = JSON.stringify(project)
     await writeFile(filename, text)
     const actual = run([dichroic ? '-dicrefl' : '-refl', filename])
     assert.equal(actual.status, 0, actual.stderr || String(actual.error))
-    if (project.calculation.automaticOpticalConstants) {
-      if (project.sample.mode === 'compound') assert.match(actual.stderr, /saved optical state retained/)
-    } else assert.equal(actual.stderr, '')
+    if (!project.calculation.automaticOpticalConstants) assert.equal(actual.stderr, '')
     if (!dichroic && project.experiment.resolution.energyFwhm > 1e-6) {
       const warnings = actual.stderr.trim().split('\n')
       assert.equal(new Set(warnings).size, warnings.length, 'Repeated sampling warnings should be deduplicated')
@@ -86,7 +96,7 @@ try {
     assert.equal(await readFile(filename, 'utf8'), text, 'Calculation changed its input')
     const qz = project.experiment.qzScan.useDatasetPoints
       ? project.datasets[project.activeDatasetIndex].columns.qz.map(value => value + project.datasets[project.activeDatasetIndex].qzShift)
-      : Array.from({ length: project.experiment.qzScan.points }, (_, index) => index / (project.experiment.qzScan.points - 1) * project.experiment.qzScan.qzMax)
+      : prepareQzCoordinates(project)
     // Supply the terminal's measured coordinates to the real web preparation.
     const reference = structuredClone(project)
     reference.datasets = [{ ...structuredClone(dataset), qzShift: 0, energyShift: 0, columns: { qz } }]
@@ -97,8 +107,18 @@ try {
       reference.calculation.postProcessing = { multiplyByQz4: false, divideByCos2ThetaSquared: false, fourierTransform: false }
       reference.calculation.averaging = 0
     }
-    const raw = calculateRealCurve(reference, resolveChantlerTables(reference, tables), engine, 'qz', dichroic ? 'dichroic' : 'monochromatic',
-      project.sample.mode === 'element' ? storedOpticalState(reference) : undefined)
+    const resolved = resolveChantlerTables(reference, tables)
+    const prepared = reference.calculation.automaticOpticalConstants || reference.sample.mode === 'element'
+      ? prepareProjectOptics(reference, resolved, engine) : undefined
+    // Standalone JSON can explicitly supply manual tensors. FillTensors
+    // supplies those missing in older files, including legacy .all imports.
+    if (prepared && !reference.calculation.automaticOpticalConstants) {
+      reference.sample.elementProfiles.forEach((element, index) => {
+        if (element.scatteringTensor) prepared.opticalState.scatteringTensors[index] = new Float64Array(element.scatteringTensor)
+      })
+    }
+    const raw = calculateRealCurve(prepared?.project ?? reference, resolved, engine, 'qz', dichroic ? 'dichroic' : 'monochromatic',
+      prepared?.opticalState)
     const postProject = structuredClone(project)
     const selected = project.experiment.qzScan.useDatasetPoints ? project.datasets[project.activeDatasetIndex] : undefined
     postProject.experiment.energy = selected?.energy ?? 10
@@ -249,8 +269,14 @@ try {
   const tensor = Array.from(adapter.calculateDielectricTensor(instance, {
     layer: [50, 1, 0.002, 0.0002, 0.00003, 0.00001, 37, 63], tensor: 0, magnetic: 1,
   }).values)
+  async function tableFile(name, text) {
+    await writeFile(resolve(directory, name), text)
+    return parseOpticalTable(text, name)
+  }
+  const backing = await tableFile('native-backing.db', '700 .00165 .00029911\n900 .00165 .00029911\n')
+  const ambient = await tableFile('native-air.db', '700 0 0\n900 0 0\n')
   for (const variant of ['scalar', 'magnetic', 'tensor', 'missing', 'outside', 'missing-no-tensor', 'missing-isotropic-tensor', 'malformed', 'empty']) {
-    const tables = []
+    const tables = [backing, ambient]
     const name = `native-${variant}`
     if (!variant.startsWith('missing')) {
       const content = variant === 'empty' ? '# empty public table\n' : variant === 'malformed' ? 'bad row\n700 .002 .0002 ignored\n900 .004 .0004\n' : variant === 'outside' ? '100 0.002 0.0002\n200 0.004 0.0004\n'
@@ -275,13 +301,22 @@ try {
       project.calculation.magnetization.mode = 'add'
       project.calculation.epsilon = 1e-12
       project.experiment.energy = 800
-      project.sample.layers.forEach(layer => { layer.opticalTable = '' })
+      project.sample.layers.forEach(layer => { layer.opticalTable = backing.name })
+      project.sample.layers.at(-1).opticalTable = ambient.name
       project.sample.layers[1].opticalTable = name
       if (variant !== 'missing-no-tensor') project.sample.layers[1].dielectricTensor = { values: tensor, anisotropic: variant !== 'missing-isotropic-tensor' }
       project.sample.multilayer = { enabled: true, pattern: '2*(1)' }
       project.datasets = [{ ...structuredClone(dataset), qzShift: 0, columns: { qz: [0.01, 0.02, 0.04, 0.08] } }]
       project.activeDatasetIndex = 0
       project.experiment.qzScan.useDatasetPoints = true
+      if (variant.startsWith('missing') || variant === 'outside' || variant === 'empty') {
+        await rejectPrimary(project, dichroic)
+        if (!dichroic) {
+          project.experiment.resolution.energyFwhm = 75
+          await rejectPrimary(project, false)
+        }
+        continue
+      }
       await compare(project, dichroic, tables)
       if (variant === 'tensor' && algorithm === 'matrix' && !dichroic) {
         const segmented = structuredClone(project)
@@ -318,14 +353,14 @@ try {
     project.calculation.algorithm = algorithm
     project.calculation.tensorContribution = 'tetragonal'
     project.calculation.magnetization.mode = 'none'
+    project.datasets = [{ ...structuredClone(dataset), qzShift: 0, columns: {
+      qz: Array.from({ length: 13 }, (_, index) => index / 12 * 0.2),
+    } }]
+    project.activeDatasetIndex = 0
+    project.experiment.qzScan.useDatasetPoints = true
     await writeFile(filename, JSON.stringify(project))
     const actual = run(['-refl', filename])
     const reference = structuredClone(project)
-    reference.datasets = [{ ...structuredClone(dataset), qzShift: 0, columns: {
-      qz: Array.from({ length: 13 }, (_, index) => index / 12 * 0.2),
-    } }]
-    reference.activeDatasetIndex = 0
-    reference.experiment.qzScan.useDatasetPoints = true
     let failure
     try { calculateRealCurve(reference, [], engine, 'qz', 'monochromatic') } catch (error) { failure = error }
     if (failure) {
@@ -378,9 +413,10 @@ try {
       await compare(project, dichroic)
     }
   }
+  const oxygen = await tableFile('O.ff', '7900 7 .1\n8100 7 .1\n')
   for (const variant of ['scalar', 'magnetic', 'missing', 'outside', 'empty', 'malformed', 'partial-range']) {
     const name = `native-element-${variant}`
-    const tables = []
+    const tables = [oxygen]
     if (variant !== 'missing') {
       const content = variant === 'empty' ? '# empty\n' : variant === 'outside' ? '100 20 1\n200 24 2\n'
         : variant === 'malformed' ? 'bad row\n7900 20 1 ignored\n8100 24 2\n'
@@ -398,10 +434,16 @@ try {
       project.calculation.algorithm = algorithm
       project.calculation.automaticOpticalConstants = true
       project.sample.elementProfiles[0].element = name
-      // Missing second profile retains its supplied tensor and factors.
-      project.sample.elementProfiles[1].element = 'native-unavailable-element'
+      if (['missing', 'outside', 'empty'].includes(variant)) {
+        await rejectPrimary(project, dichroic)
+        continue
+      }
       if (variant === 'partial-range') project.experiment.resolution.energyFwhm = 15
       await compare(project, dichroic, tables)
+      if (variant === 'scalar') {
+        project.sample.elementProfiles[1].element = 'native-unavailable-element'
+        await rejectPrimary(project, dichroic)
+      }
     }
   }
   for (const algorithm of ['parratt', 'matrix', 'zak']) for (const symbol of ['Fe', 'U', 'Ti', 'Tl', 'fe']) {
@@ -414,19 +456,21 @@ try {
     project.datasets = [{ ...structuredClone(dataset), qzShift: 0, columns: { qz: [0.01,0.03,0.06,0.1] } }]
     project.activeDatasetIndex = 0
     project.experiment.qzScan.useDatasetPoints = true
-    await compare(project, true)
+    if (symbol === 'Tl' || symbol === 'fe') await rejectPrimary(project, true)
+    else await compare(project, true, [oxygen])
     if (symbol === 'Fe') {
       project.experiment.resolution.energyFwhm = 15
-      await compare(project, false)
+      await compare(project, false, [oxygen])
       for (const content of ['# empty\n', '100 20 1\n200 22 2\n', '7900 20 1\n8100 24 2\n']) {
         await writeFile(resolve(directory, 'Fe.ff'), content)
         const magneticContent = '7900 .3 .1\n8100 .5 .2\n'
         await writeFile(resolve(directory, 'Fe.ffm'), magneticContent)
-        await compare(project, false, [parseOpticalTable(content, 'Fe.ff'), parseOpticalTable(magneticContent, 'Fe.ffm')])
+        if (content.startsWith('100 ')) await rejectPrimary(project, false)
+        else await compare(project, false, [oxygen, parseOpticalTable(content, 'Fe.ff'), parseOpticalTable(magneticContent, 'Fe.ffm')])
       }
       await rm(resolve(directory, 'Fe.ff')); await rm(resolve(directory, 'Fe.ffm'))
       project.calculation.useChantlerDatabase = false
-      await compare(project, false)
+      await rejectPrimary(project, false)
     }
   }
   const fullName = 'native-element-full'
@@ -437,9 +481,9 @@ try {
   const full = structuredClone(elementBase)
   full.calculation.automaticOpticalConstants = true
   full.sample.elementProfiles[0].element = fullName
-  await compare(full, false, [parseOpticalTable(scalarText, `${fullName}.ff`), parseOpticalTable(fullText, `${fullName}.F`)])
-  full.experiment.energy = 8200 // skipped primary must not evaluate the .F assignment
-  await compare(full, false, [parseOpticalTable(scalarText, `${fullName}.ff`), parseOpticalTable(fullText, `${fullName}.F`)])
+  await compare(full, false, [oxygen, parseOpticalTable(scalarText, `${fullName}.ff`), parseOpticalTable(fullText, `${fullName}.F`)])
+  full.experiment.energy = 8200 // a full tensor cannot replace an out-of-range primary
+  await rejectPrimary(full, false)
   full.calculation.automaticOpticalConstants = false
   full.experiment.energy = 8000
   await compare(full, false) // manual calculation never opens either table
@@ -456,6 +500,40 @@ try {
     assert.equal(failure.stdout, '')
   }
   const legacyFilename = resolve(directory, 'public-terminal.ALL')
+  // The original 2.6.1 terminal samples (minimum, maximum] in both modes.
+  // Synthetic Fe from scalar fields has no stored tensor. The unchanged
+  // double-precision 2.6 reference supplies the endpoint intensity.
+  const manual = (await readFile(resolve(root, 'app/test/fixtures/default.all'), 'utf8'))
+    .replace('elementlayerversion = 1', ['elementlayerversion = 1', 'element = Fe', 'el_f1 = 25', 'el_f2 = 1.2',
+      'el_f1m = 0', 'el_f2m = 0', 'el_layer = 0', 'el_d = 0', 'el_sigma = 0', 'el_density = .01',
+      'el_layer = 1', 'el_d = 20', 'el_sigma = 0', 'el_density = .09',
+      'el_layer = 2', 'el_d = 0', 'el_sigma = 0', 'el_density = 0'].join('\n'))
+    .replace(/^mode = 0/m, 'mode = 1').replace(/^algorithm = 0/m, 'algorithm = 1')
+    .replace('numberofpoints = 300', 'numberofpoints = 4').replace('qzmin = 0', 'qzmin = .16')
+    .replace('qzmax = 0.6', 'qzmax = .2')
+  for (const dichroic of [false, true]) {
+    const project = importAllFile(manual, 'public-terminal.ALL').project
+    assert.equal(project.calculation.algorithm, 'matrix')
+    assert.equal(project.sample.elementProfiles[0].scatteringTensor, undefined)
+    const rows = await compare(project, dichroic)
+    assert.deepEqual(rows.map(row => row[0]), [.17, .18, .19, .2])
+    for (const value of rows.at(-1).slice(1)) {
+      const original = .00039451511644084065
+      assert.ok(Math.abs(value - original) <= 1e-15 + 1e-10 * Math.abs(original))
+    }
+    const command = dichroic ? '-dicrefl' : '-refl'
+    await writeFile(legacyFilename, manual)
+    const actual = run([command, legacyFilename])
+    assert.equal(actual.status, 0, actual.stderr)
+    assert.equal(actual.stdout, run([command, filename]).stdout)
+    const automatic = manual.replace('ocautomatic = 0', 'ocautomatic = 1')
+    await writeFile(legacyFilename, automatic)
+    const missing = run([command, legacyFilename])
+    assert.equal(missing.status, 1)
+    assert.equal(missing.stdout, '')
+    assert.match(missing.stderr, /primary \.ff table/)
+    assert.equal(await readFile(legacyFilename, 'utf8'), automatic)
+  }
   for (const algorithm of [0, 1, 2]) {
     const content = `fileversion=1\nlayerversion=3\nlayer=0\nlayer_delta=.00002\nlayer_beta=.000003\n` +
       `layer=1\nlayer_d=24\nlayer_sigma=2\nlayer_delta=.00001\nlayer_beta=.000001\n` +
@@ -585,7 +663,7 @@ try {
   assert.equal(run(['-v']).status, 0)
   assert.equal(run(['--help']).status, 0)
   await compare(base, false) // successful recovery after rejected work
-  console.log(`Native terminal: ${comparisons} actual-WASM comparisons (${values} values), explicit failures, input preservation and recovery passed.`)
+  console.log(`Native terminal: ${comparisons} actual-WASM comparisons (${values} values), ${primaryFailures} primary-table rejections, explicit failures, input preservation and recovery passed.`)
 } finally {
   await server.close()
   await rm(directory, { recursive: true, force: true })

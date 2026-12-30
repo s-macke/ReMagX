@@ -69,7 +69,8 @@ bool prepare_project_elements(const ProjectDocument& project, double energy,
             total_thickness = thickness;
             if (slabs >= 2) terminal_roughness = element.slabs[(slabs - 2) * 3 + 1];
         }
-        // Manual calculation preserves stored F, including absent/zero tensors.
+        // The standalone and fit entry points initialize manual factors and
+        // tensors once. Continued state includes any later Lua updates.
         if (!energy_point && project.contains(path + "/scatteringTensor"))
             for (size_t component = 0; component < 18; ++component)
                 tensors[index * 18 + component] = project.number(path + "/scatteringTensor/" + std::to_string(component));
@@ -82,9 +83,11 @@ bool prepare_project_elements(const ProjectDocument& project, double energy,
             const size_t primary = find_table(name, "ff");
             const std::string label = "Element " + std::to_string(index);
             if (primary == tables.size() || tables[primary].energies.empty()) {
+                if (strict_refresh) throw ProjectDocumentError(label + " requires a nonempty primary .ff table.");
                 range_error = true;
                 warnings.push_back(label + ": missing/empty .ff table; saved optical state retained.");
             } else if (lookup_energy < tables[primary].energies.front() || lookup_energy > tables[primary].energies.back()) {
+                if (strict_refresh) throw ProjectDocumentError(label + " is outside the primary .ff table energy range.");
                 range_error = true;
                 warnings.push_back(label + ": energy outside .ff table; saved optical state retained.");
             } else {
@@ -107,7 +110,6 @@ bool prepare_project_elements(const ProjectDocument& project, double energy,
         }
         elements.push_back(std::move(element));
     }
-    require(!strict_refresh || !range_error, "Strict element optical refresh requires all primary tables in range.");
     if (refresh_only || (energy_point && range_error)) {
         if (previous) {
             previous->factors.clear();

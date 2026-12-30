@@ -96,7 +96,7 @@ Follow their callers and consumers when checking a result.
 [Energy coordinates](../../app/src/model/energyScanCoordinates.ts) ·
 [Postprocessing](../../app/src/model/datasetPostprocessing.ts) · [Native calculation](../../engine/src/project_calculation.cpp)
 
-- [ ] Compare generated qz grids before comparing intensities. The [web grid](../../app/src/model/parrattRequest.ts) starts one step above qzMin. The [terminal grid](../../engine/NATIVE_TERMINAL.md) includes zero and ignores qzMin. Trace measured duplicates and shift thresholds separately for each path.
+- [ ] Compare generated qz grids before comparing intensities. Check that the [web grid](../../app/src/model/parrattRequest.ts) and [terminal grid](../../engine/NATIVE_TERMINAL.md) both start one step above qzMin and include qzMax, as in the 2.6.1 server. Trace measured duplicates and shift thresholds separately for each path.
 - [ ] Check qz/angle and energy/wavelength conversions, fixed qz versus fixed angle, optical table range intersection and repeated addition at the final energy step.
 - [ ] Follow refresh, hook execution, stack packing and beam setup for each energy sample. Inspect which optical state carries forward and which state each new request recreates.
 - [ ] Compare fast and exact angular and energy convolution, including zero width, endpoints and qz scans with energy broadening. Check kernel normalization and treatment of samples outside the available range.

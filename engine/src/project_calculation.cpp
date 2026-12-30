@@ -67,11 +67,13 @@ std::vector<double> terminal_coordinates(const ProjectDocument& project) {
         const double count_value = project.number("/experiment/qzScan/points");
         require(count_value >= 2 && count_value <= 1000000, "A terminal qz grid requires 2 to 1,000,000 points.");
         const auto count = static_cast<size_t>(count_value);
+        const double minimum = project.number("/experiment/qzScan/qzMin");
         const double maximum = project.number("/experiment/qzScan/qzMax");
         result.qz.reserve(count);
-        // ReMagX_Terminal.cpp ButtonReflectivity/ButtonDicReflectivity ignores qzMin.
-        for (size_t index = 0; index < count; ++index)
-            result.qz.push_back(static_cast<double>(index) / static_cast<double>(count - 1) * maximum);
+        // The shipping 2.6.1 server uses LinInterpolation(0, j, count, min, max)
+        // with j = 1..count, in the same operation order as the web scan.
+        for (size_t index = 1; index <= count; ++index)
+            result.qz.push_back(minimum - static_cast<double>(index) / count_value * (minimum - maximum));
     }
     finite_column(result.qz);
     return result.qz;
@@ -324,9 +326,11 @@ static ProjectCurve calculate_inner(const ProjectDocument& original, bool dichro
                 const auto name = project.string(path + "/opticalTable");
                 const size_t primary = find_table(name, "db");
                 if (primary == tables.size() || tables[primary].energies.empty()) {
+                    if (strict_refresh) throw ProjectDocumentError("Layer " + std::to_string(index) + " requires a nonempty primary .db table.");
                     range_error = true;
                     result.warnings.push_back("Layer " + std::to_string(index) + ": missing/empty .db table; saved optical state retained.");
                 } else if (lookup_energy < tables[primary].energies.front() || lookup_energy > tables[primary].energies.back()) {
+                    if (strict_refresh) throw ProjectDocumentError("Layer " + std::to_string(index) + " is outside the primary .db table energy range.");
                     range_error = true;
                     result.warnings.push_back("Layer " + std::to_string(index) + ": energy outside .db table; saved optical state retained.");
                 } else {
@@ -345,7 +349,6 @@ static ProjectCurve calculate_inner(const ProjectDocument& original, bool dichro
             }
             stored_layers.push_back(layer);
         }
-        require(!strict_refresh || !range_error, "Strict compound optical refresh requires all primary tables in range.");
         if (refresh_only || (energy_point && range_error)) {
             if (previous) {
                 previous->layers = std::move(stored_layers); previous->tensors = std::move(tensors);
@@ -531,8 +534,47 @@ static ProjectCurve calculate_qz(const ProjectDocument& project, bool dichroic, 
     return result;
 }
 
+// Initialize once, before Lua and before broadening. Standalone JSON may
+// supply explicit manual tensors. Original manual .all files only contain the
+// scalar factors, which FillTensors converts on load.
+static ElementOpticalState initial_element_state(const ProjectDocument& project, size_t table_count,
+                                                 bool preserve_manual_tensors) {
+    ElementOpticalState state;
+    const bool automatic = project.boolean("/calculation/automaticOpticalConstants");
+    const int tensor = project.string("/calculation/tensorContribution") == "tetragonal" ? REMAGX_TETRAGONAL : REMAGX_ISOTROPIC;
+    const int magnetic = project.string("/calculation/magnetization/mode") == "none" ? 0 : 1;
+    const size_t count = project.array_size("/sample/elementProfiles");
+    require(count <= 100000, "Element count exceeds the supported limit.");
+    state.tensors.resize(count * 18, 0);
+    state.cursors.assign(table_count, 0);
+    for (size_t index = 0; index < count; ++index) {
+        const auto path = "/sample/elementProfiles/" + std::to_string(index);
+        state.factors.push_back({project.number(path + "/f1"), project.number(path + "/f2"),
+            project.number(path + "/f1Mag"), project.number(path + "/f2Mag")});
+        auto* output = state.tensors.data() + index * 18;
+        if ((automatic || preserve_manual_tensors) && project.contains(path + "/scatteringTensor")) {
+            for (size_t part = 0; part < 18; ++part) output[part] = project.number(path + "/scatteringTensor/" + std::to_string(part));
+        } else if (!automatic) {
+            status_check(remagx_scattering_tensor(state.factors[index].data(),
+                project.number("/calculation/magnetization/direction/gamma"), project.number("/calculation/magnetization/direction/phi"),
+                tensor, magnetic, output));
+        }
+    }
+    return state;
+}
+
 ProjectCurve calculate_terminal_qz(const ProjectDocument& project, bool dichroic, const std::vector<OpticalTable>& tables, const ProjectCalculationOptions& options) {
-    return calculate_qz(project, dichroic, tables, nullptr, nullptr, &options);
+    OpticalState state;
+    if (project.boolean("/calculation/automaticOpticalConstants")) {
+        // The shipping terminal calls SetOC at the nominal energy before
+        // calculation. Subsequent broadened samples keep the partial refresh rules.
+        const std::vector<double> coordinates;
+        calculate_inner(project, false, tables, &coordinates, project.number("/experiment/energy"),
+                        &state, CalculationContext::strict_refresh);
+    } else if (project.string("/sample/mode") == "element") {
+        state.elements = initial_element_state(project, tables.size(), true);
+    }
+    return calculate_qz(project, dichroic, tables, nullptr, &state, &options);
 }
 ProjectCurve calculate_fit_dataset_qz(const PreparedFitDataset& dataset, const std::vector<OpticalTable>& tables) {
     require(!dataset.energy_scan, "Native fit energy-scan integration is not available yet.");
@@ -707,19 +749,7 @@ ProjectDocument ProjectFitObjective::prepare_standalone() {
             optical.anisotropic[index] = anisotropic != 0;
         }
     }
-    const size_t elements = project.array_size("/sample/elementProfiles");
-    optical.elements.tensors.resize(elements * 18, 0); optical.elements.cursors.assign(state_->tables.size(), 0);
-    for (size_t index = 0; index < elements; ++index) {
-        const auto path = "/sample/elementProfiles/" + std::to_string(index);
-        optical.elements.factors.push_back({project.number(path + "/f1"), project.number(path + "/f2"),
-            project.number(path + "/f1Mag"), project.number(path + "/f2Mag")});
-        if (automatic) {
-            if (project.contains(path + "/scatteringTensor"))
-                for (size_t part = 0; part < 18; ++part) optical.elements.tensors[index * 18 + part] = project.number(path + "/scatteringTensor/" + std::to_string(part));
-        } else status_check(remagx_scattering_tensor(optical.elements.factors[index].data(),
-            project.number("/calculation/magnetization/direction/gamma"), project.number("/calculation/magnetization/direction/phi"),
-            tensor, magnetic, optical.elements.tensors.data() + index * 18));
-    }
+    optical.elements = initial_element_state(project, state_->tables.size(), false);
     const auto refresh = [&](CalculationContext context) {
         const std::vector<double> coordinates;
         calculate_inner(project, false, state_->tables, &coordinates, project.number("/experiment/energy"), &optical, context);

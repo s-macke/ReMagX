@@ -601,6 +601,15 @@ leave A1–A5 open.
   versus WASM checks pass. Three maintained original Simplex comparisons
   pass at D-28 with the original lookup and saved seeds.
 
+- [x] **08, 19, 20 — Match working terminal scan preparation.**
+  Build missing manual element tensors from scalar factors. Use the 2.6.1
+  generated qz grid and require automatic primary tables at nominal energy.
+  Both commands matched all 48 checked intensities and rejected four
+  missing-table cases against the originals. 33 native tests, 307 WASM
+  comparisons, 82 primary-table failure checks and 54 scripted comparisons
+  pass. Native fit and Lua checks, lint, schema and inventory also pass.
+  The unchanged web app reuses its 591-test run and production build.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

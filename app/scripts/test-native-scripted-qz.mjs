@@ -109,7 +109,7 @@ try {
     const run = spawnSync(executable,[dichroic?'-dicrefl':'-refl',filename],{cwd:directory,encoding:'utf8',timeout:10000})
     assert.equal(await readFile(filename,'utf8'),text)
     const reference = structuredClone(project)
-    const qz = Array.from({length:7},(_,index)=>index/6*0.2)
+    const qz = Array.from({length:7},(_,index)=>(index+1)/7*0.2)
     reference.datasets = [{...structuredClone(dataset),qzShift:0,energyShift:0,columns:{qz}}]
     reference.activeDatasetIndex=0; reference.experiment.qzScan.useDatasetPoints=true
     const session = await runtime.createSession(), messages=[]
