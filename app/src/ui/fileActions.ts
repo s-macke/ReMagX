@@ -2,7 +2,7 @@
 
 import { ImportError, importAllFile, type ImportReport } from '../import/allFile'
 import { parseOpticalTable, type OpticalTable } from '../import/tables'
-import { validateProject, type Project } from '../model/project'
+import { assertValidProject, validateProject, type Project } from '../model/project'
 
 export interface OpenedProject {
   project: Project
@@ -27,7 +27,7 @@ export async function readProjectFile(file: File): Promise<OpenedProject> {
   return { project: result.project, fileName: name }
 }
 
-export function downloadProject(project: Project, fileName: string): void {
+function downloadProject(project: Project, fileName: string): void {
   const blob = new Blob([JSON.stringify(project, null, 1)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -113,6 +113,7 @@ async function writeToHandle(handle: FileSystemFileHandle, project: Project): Pr
 
 // Saves the project. Returns the file name it was saved under, or null if the user cancelled.
 export async function saveProjectToFile(project: Project, fileName: string, saveAs: boolean, isCurrent: () => boolean = () => true): Promise<string | null> {
+  assertValidProject(project)
   const generation = fileGeneration, sequence = ++saveSequence
   const active = () => isCurrent() && generation === fileGeneration && sequence === saveSequence
   try {

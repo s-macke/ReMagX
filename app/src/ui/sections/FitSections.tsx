@@ -191,6 +191,7 @@ function AddFitParameter() {
 
 export function FitParametersSection() {
   const { project, fitStatus } = useAppState()
+  const [transferError, setTransferError] = useState<string | null>(null)
   const dispatch = useDispatch()
   const edit = useEditProject()
   const parameters = project.fit.parameters
@@ -242,7 +243,15 @@ export function FitParametersSection() {
           <button
             type="button"
             title="Transfer all initial values to the layer table"
-            onClick={() => dispatch({ type: 'updateProject', update: transferStartValuesToProject })}
+            onClick={() => {
+              try {
+                const updated = transferStartValuesToProject(project)
+                dispatch({ type: 'updateProject', update: () => updated })
+                setTransferError(null)
+              } catch (error) {
+                setTransferError(`Values were not transferred. ${error instanceof Error ? error.message : String(error)}`)
+              }
+            }}
           >
             Values → table
           </button>
@@ -255,6 +264,7 @@ export function FitParametersSection() {
           </button>
         </ButtonRow>
       )}
+      {transferError && <p role="alert">{transferError}</p>}
       <AddFitParameter />
     </>
   )

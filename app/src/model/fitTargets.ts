@@ -1,7 +1,7 @@
 // What each fit-parameter target refers to, how it is labelled, and how its value is read from
 // and written to the project (legacy CStateHandler::ImplementFitVariable / TransferToFitVariables).
 
-import type { FitParameter, FitTargetKind, Project } from './project'
+import { assertValidProject, type FitParameter, type FitTargetKind, type Project } from './project'
 
 export type TargetIndexKind = 'layer' | 'profileFunction' | 'elementSlab' | 'element' | 'scriptParameter' | 'none'
 
@@ -172,10 +172,23 @@ export function applyFitValues(project: Project, parameters: FitParameter[], val
   return result
 }
 
+// ImplementFitVariable writes resolution and scale to every included dataset.
+// Shifts use the current dataset only, even when it is excluded from fitting.
+export function implementFitVariable(project: Project, parameter: FitParameter, value: number): boolean {
+  const field = parameter.target
+  if (field === 'angularResolution' || field === 'intensityScale') {
+    if (field === 'angularResolution') project.experiment.resolution.angularFwhm = value
+    for (const dataset of project.datasets) if (dataset.active) dataset[field] = value
+    return true
+  }
+  return writeFitTarget(project, parameter, value)
+}
+
 // Legacy "Transfer all initial values to layer table".
 export function transferStartValuesToProject(project: Project): Project {
   const result = writableCopy(project)
-  for (const parameter of result.fit.parameters) writeFitTarget(result, parameter, parameter.value)
+  for (const parameter of result.fit.parameters) implementFitVariable(result, parameter, parameter.value)
+  assertValidProject(result)
   return result
 }
 

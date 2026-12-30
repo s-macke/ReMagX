@@ -1,6 +1,5 @@
 import { useCallback } from 'react'
 import { ComputeCancelled } from '../compute'
-import { mergeFitResult } from '../model/mergeFitResult'
 import type { FitEvent } from './appState'
 import { useAppState, useDispatch } from './context'
 import { computeService } from '../compute/sharedComputeService'
@@ -29,17 +28,10 @@ export function useFitRunner() {
       }, opticalTables)
       .then((result) => {
         if (!streamed && result.scriptMessages?.length) report({ type: 'appendDebug', lines: result.scriptMessages })
-        report({ type: 'updateProject', update: (current) => mergeFitResult(current, project, result) })
-        if (result.stopped) report({ type: 'setCalculationPaused', paused: true })
-        const message = result.stopped ? `Stopped after ${result.iterations} iterations.` : `Finished after ${result.iterations} iterations.`
-        report({
-          type: 'setFitStatus',
-          fitStatus: { running: false, datasetPreview: undefined, workerPreviews: false, chi2: result.chi2, iteration: result.iterations, message, parameters: null, values: null },
-        })
-        report({ type: 'appendDebug', lines: [`${message} Chi^2: ${result.chi2.toPrecision(6)}`] })
+        report({ type: 'completeFit', source: project, result })
       })
       .catch((error: Error) => {
-        report({ type: 'setFitStatus', fitStatus: { running: false, datasetPreview: undefined, workerPreviews: false, message: error.message, parameters: null, values: null } })
+        report({ type: 'setFitStatus', fitStatus: { running: false, chi2: null, datasetPreview: undefined, workerPreviews: false, message: error.message, parameters: null, values: null } })
         report({ type: 'appendDebug', lines: [error instanceof ComputeCancelled ? error.message : `Fit error: ${error.message}`] })
       })
   }, [project, fitEpoch, opticalTables, dispatch])

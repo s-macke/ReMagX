@@ -327,3 +327,10 @@ export function validateProject(input: unknown): ValidationResult {
     issues: result.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),
   }
 }
+
+// Keep the original immutable snapshot (including shared measurement columns)
+// after checking that persistence can read it back.
+export function assertValidProject(project: Project): void {
+  const result = validateProject(project)
+  if (!result.ok) throw new Error(result.issues.slice(0, 10).join('\n'))
+}

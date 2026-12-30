@@ -1,6 +1,6 @@
 import { useDispatch } from '../state/context'
 import { valueCellKey, type ValueCell } from '../model/valueSlider'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatNumber, parseNumber } from './numberFormat'
 
 interface NumberCellProps {
@@ -20,11 +20,12 @@ export function NumberCell({ value, onCommit, label, min, sliderTarget, disabled
   useEffect(() => () => { if (sliderKey) dispatch({ type: 'clearValueCell', key: sliderKey }) }, [sliderKey, dispatch])
   const select = () => sliderTarget ? dispatch({ type: 'selectValueCell', target: sliderTarget, label }) : dispatch({ type: 'clearValueCell' })
   const [draft, setDraft] = useState<string | null>(null)
+  const cancelling = useRef(false)
   const parsed = draft === null ? value : parseNumber(draft)
   const invalid = draft !== null && (parsed === null || (min !== undefined && parsed < min))
 
   const commit = () => {
-    if (!disabled && draft !== null && !invalid && parsed !== null && parsed !== value) onCommit(parsed)
+    if (!cancelling.current && !disabled && draft !== null && !invalid && parsed !== null && parsed !== value) onCommit(parsed)
     setDraft(null)
   }
 
@@ -43,8 +44,9 @@ export function NumberCell({ value, onCommit, label, min, sliderTarget, disabled
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key === 'Escape') {
-          setDraft(null)
+          cancelling.current = true
           event.currentTarget.blur()
+          cancelling.current = false
         }
       }}
     />

@@ -79,3 +79,17 @@ it('updates duplicate start-value rows in order and fails atomically for malform
   expect(() => mergeFitResult(current, source, result)).toThrow('parameter')
   expect(current).toEqual(before)
 })
+
+it('separates the evaluated film from script inputs without copying incidental changes', () => {
+  const { current, source, result } = fixture()
+  source.scripts.beforeCalculation = 'thickness[1] = thickness[1] + 10'
+  result.values[0] = -.5
+  result.project.sample.layers[1].thickness = 9.5
+  result.project.sample.layers[2].thickness = 101
+  const merged = mergeFitResult(current, source, result)
+  expect(merged.sample.layers[1].thickness).toBe(9.5)
+  expect(merged.fit.parameters[0].value).toBe(-.5)
+  expect(merged.sample.layers[2].thickness).toBe(current.sample.layers[2].thickness)
+  result.project.sample.layers[1].thickness = -.5
+  expect(() => mergeFitResult(current, source, result)).toThrow('sample.layers.1.thickness')
+})

@@ -9,6 +9,8 @@ import { applyDatabaseValues, type DatabaseValues } from '../model/databaseValue
 import { mergeOpticalTables } from '../model/materialLibrary'
 import { applyValueSlider, readValueCell, valueCellKey, type ValueCell, type ValueSliderSelection } from '../model/valueSlider'
 import { fitStructureChanged } from '../model/fitStructure'
+import { mergeFitResult } from '../model/mergeFitResult'
+import type { FitResult } from '../compute/ComputeService'
 import { createDefaultProject } from '../model/defaults'
 import { insertSlabAbove, removeSlab } from '../model/elements'
 import { insertLayerAbove, removeLayer, updateLayer } from '../model/layers'
@@ -74,7 +76,7 @@ export interface History {
 const HISTORY_LIMIT = 100
 const COALESCE_MS = 1000
 
-export type FitEvent = Extract<Action, { type: 'setFitStatus' | 'updateProject' | 'setCalculationPaused' | 'appendDebug' }>
+export type FitEvent = Extract<Action, { type: 'completeFit' | 'setFitStatus' | 'updateProject' | 'setCalculationPaused' | 'appendDebug' }>
 
 export type RecoverySource = Pick<AppState, 'project' | 'fileSession' | 'fileName' | 'savedProject' | 'history'>
 
@@ -91,6 +93,7 @@ export type Action =
   | { type: 'clearValueCell'; key?: string }
   | { type: 'slideValue'; position: number; coalesce: string }
   | { type: 'beginFit'; parameters: FitParameter[] | null; workerPreviews?: boolean }
+  | { type: 'completeFit'; source: Project; result: FitResult }
   | { type: 'fitEvent'; epoch: number; event: FitEvent }
   | { type: 'loadProject'; project: Project; fileName: string; report?: ImportReport; notice?: string; unsaved?: boolean }
   | { type: 'markSaved'; fileName: string; project: Project; session: number }
@@ -179,6 +182,21 @@ export function reducer(state: AppState, action: Action): AppState {
       unsaved: true, notice: 'Restored the last session.' })
   }
   if (action.type === 'fitEvent') return action.epoch === state.fitEpoch ? reducer(state, action.event) : state
+  if (action.type === 'completeFit') {
+    const { source, result } = action
+    const finished = { running: false, evaluating: false, parameters: null, values: null, iteration: result.iterations }
+    let updated: Project
+    try {
+      updated = mergeFitResult(state.project, source, result)
+    } catch (error) {
+      const message = `Fit result rejected. Project unchanged. ${error instanceof Error ? error.message : String(error)}`
+      return reducer({ ...state, fitStatus: { ...finished, chi2: null, message } }, { type: 'appendDebug', lines: [message] })
+    }
+    const next = reducer(state, { type: 'updateProject', update: () => updated })
+    const message = `${result.stopped ? 'Stopped' : 'Finished'} after ${result.iterations} iterations.`
+    return reducer({ ...next, calculationPaused: result.stopped, fitStatus: { ...finished, chi2: result.chi2, message } },
+      { type: 'appendDebug', lines: [`${message} Chi^2: ${result.chi2.toPrecision(6)}`] })
+  }
   if (action.type === 'undo' || action.type === 'redo') {
     const { past, future } = state.history
     const from = action.type === 'undo' ? past : future
@@ -249,6 +267,7 @@ function transition(state: AppState, action: Exclude<Action, { type: 'undo' } | 
       const project = applyValueSlider(state.project, state.valueSlider, action.position)
       return { ...state, project, valueSlider: { ...state.valueSlider, position: action.position } }
     }
+    case 'completeFit':
     case 'fitEvent': return state // handled by the reducer wrapper
     case 'beginFit':
       return { ...state, fitEpoch: state.fitEpoch + 1, fitStatus: { workerPreviews: action.workerPreviews ?? false, datasetPreview: undefined, running: action.parameters !== null, evaluating: action.parameters === null, iteration: 0, chi2: null, parameters: action.parameters, values: null, message: action.parameters === null ? 'Calculating χ²…' : 'Fitting…' } }

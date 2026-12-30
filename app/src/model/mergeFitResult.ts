@@ -1,6 +1,6 @@
 import type { FitResult } from '../compute/ComputeService'
-import type { Project } from './project'
-import { applyFitValues } from './fitTargets'
+import { assertValidProject, type Project } from './project'
+import { applyFitValues, fitTargetInfo, readFitTarget } from './fitTargets'
 import { fitStructureChanged } from './fitStructure'
 
 // Called inside an epoch-checked reducer event. Keep this guard as well for
@@ -10,7 +10,18 @@ export function mergeFitResult(current: Project, source: Project, fitted: FitRes
   if (fitted.values.length !== source.fit.parameters.length || !fitted.values.every(Number.isFinite)) {
     throw new Error('Invalid parameter values in fit result.')
   }
-  const result = applyFitValues(current, source.fit.parameters, fitted.values)
+  // A candidate hook can turn an offset (even a negative one) into a physical
+  // thickness. Keep the evaluated sample values and the raw optimizer inputs
+  // separate. Only merge targeted fields so concurrent edits survive.
+  const scripted = source.scripts.enabled && source.scripts.beforeCalculation.trim() && fitted.datasetUpdates !== undefined
+  const physical = source.fit.parameters.map((parameter, index) => {
+    const kind = fitTargetInfo[parameter.target].index
+    if (!scripted || kind === 'none' || kind === 'scriptParameter') return fitted.values[index]
+    const value = readFitTarget(fitted.project, parameter)
+    if (value === undefined) throw new Error(`Missing evaluated value for ${parameter.target}.`)
+    return value
+  })
+  const result = applyFitValues(current, source.fit.parameters, physical)
   result.fit.parameters.forEach((parameter, index) => { parameter.value = fitted.values[index] })
   if (fitted.datasetUpdates !== undefined) {
     // The real mapper may fit every enabled dataset, or a shift target that
@@ -29,5 +40,6 @@ export function mergeFitResult(current: Project, source: Project, fitted: FitRes
       }
     }
   }
+  assertValidProject(result)
   return result
 }

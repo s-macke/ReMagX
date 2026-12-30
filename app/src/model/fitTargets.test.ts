@@ -123,3 +123,24 @@ describe('layer magnetization fit targets', () => {
     expect(removed.fit.parameters[0].target).toBe('magnetizationPhi')
   })
 })
+
+it('transfers scale and resolution only to fit-enabled datasets, rejecting invalid physical values atomically', () => {
+  const project = createDefaultProject()
+  project.datasets = [1, 2, 3].map(i => ({ title: String(i), comment: '', sourceFile: '',
+    energy: 640, energyShift: 0, qzShift: 0, angularResolution: .001 * i, intensityScale: i, intensityOffset: 0,
+    active: i !== 3, errorWeight: 1, polarization: project.experiment.polarization, columns: { qz: [.02], reflectivity: [1] } }))
+  project.activeDatasetIndex = 2
+  project.fit.parameters = [
+    { ...createFitParameter(project, 'intensityScale', null, null), value: 4 },
+    { ...createFitParameter(project, 'angularResolution', null, null), value: .004 },
+    { ...createFitParameter(project, 'qzShift', null, null), value: .01 },
+  ]
+  const updated = transferStartValuesToProject(project)
+  expect(updated.datasets.map(d => d.intensityScale)).toEqual([4, 4, 3])
+  expect(updated.datasets.map(d => d.angularResolution)).toEqual([.004, .004, .003])
+  expect(updated.datasets.map(d => d.qzShift)).toEqual([0, 0, .01])
+  expect(updated.experiment.resolution.angularFwhm).toBe(.004)
+  project.fit.parameters.push({ ...createFitParameter(project, 'thickness', 1, null), value: -1 })
+  expect(() => transferStartValuesToProject(project)).toThrow('sample.layers.1.thickness')
+  expect(project.datasets.map(d => d.intensityScale)).toEqual([1, 2, 3])
+})

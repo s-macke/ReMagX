@@ -85,3 +85,16 @@ describe('pausing automatic calculation after Stop', () => {
     expect(reducer(stopped, { type: 'setDisplayMode', displayMode: 'dichroic' }).calculationPaused).toBe(false)
   })
 })
+
+it('rejects unusable fit output without committing a broken state or a successful score', () => {
+  const state = initialState()
+  const source = state.project
+  source.fit.parameters = [{ target: 'thickness', index: 1, elementIndex: null, lowerBound: -1, upperBound: 1, value: 0, step: .05 }]
+  const running = reducer(state, { type: 'beginFit', parameters: source.fit.parameters })
+  const rejected = reducer(running, { type: 'completeFit', source,
+    result: { project: source, values: [-.5], chi2: 0, iterations: 3, stopped: false } })
+  expect(rejected.project).toBe(source)
+  expect(rejected.history).toBe(state.history)
+  expect(rejected.fitStatus).toMatchObject({ chi2: null, running: false, values: null })
+  expect(rejected.fitStatus.message).toContain('sample.layers.1.thickness')
+})

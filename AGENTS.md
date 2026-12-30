@@ -555,6 +555,17 @@ follow-ups, not completed fixes or reopened numerical acceptance umbrellas.
   references and a checklist for each part. This records preparation only.
   The review checks and final acceptance A1–A5 remain open.
 
+### Original comparison fixes — 2026-12-30
+
+Numbers refer to the 20 review findings on `8dd5982`. These targeted checks
+leave A1–A5 open.
+
+- [x] **01, 12, 15 — Preserve valid project snapshots.**
+  Keep physical fit results separate from scripted inputs. Transfer resolution
+  and intensity to included datasets. Reject invalid transfers, fit outputs
+  and writes. Keyboard Open/Save commits valid edits and Escape discards them.
+  569 unit tests, lint, build and 15 Chromium persistence/session tests pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

@@ -1,7 +1,8 @@
 import { SummaryDialog } from './ui/SummaryDialog'
 import { fitPreviewCurve } from './model/fitPreview'
 import { useMaterialLibrary } from './state/useMaterialLibrary'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { projectExamples, useProjectFileCommands } from './state/useProjectFileCommands'
 import { plotCoordinates } from './model/plotCoordinates'
 import { measuredSeries } from './model/datasets'
@@ -111,7 +112,12 @@ function Workspace() {
     downloadText(`${baseName}-diagram.txt`, seriesToText(xLabel, diagramSeries(curve, plot.measured)))
   }
 
-  // Keyboard shortcuts of the File menu.
+  // Read the newly committed project after the focused editor's blur handler.
+  // Keep the command in the same user gesture for native file pickers.
+  const fileShortcut = useEffectEvent((key: string, saveAs: boolean) => {
+    if (key === 's') void save(saveAs)
+    else void open()
+  })
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return
@@ -122,12 +128,16 @@ function Workspace() {
       if ((key === 'z' || key === 'y') && !editingText) {
         event.preventDefault()
         dispatch({ type: key === 'y' || event.shiftKey ? 'redo' : 'undo' })
-      } else if (key === 's') {
+      } else if (key === 's' || key === 'o') {
         event.preventDefault()
-        void save(event.shiftKey)
-      } else if (key === 'o') {
-        event.preventDefault()
-        void open()
+        if (target?.matches('input.number-cell')) {
+          if (key === 's' && target.getAttribute('aria-invalid') === 'true') {
+            dispatch({ type: 'setNotice', notice: 'Correct the highlighted value before saving.' })
+            return
+          }
+          flushSync(() => target.blur())
+        }
+        fileShortcut(key, event.shiftKey)
       }
     }
     window.addEventListener('keydown', onKey)

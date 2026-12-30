@@ -1,5 +1,5 @@
 import type { Project } from './project'
-import { writeFitTarget } from './fitTargets'
+import { implementFitVariable } from './fitTargets'
 
 // Applies one candidate to the current fit state, in parameter-list order.
 // The caller supplies the legacy current dataset context; this is not necessarily
@@ -23,23 +23,9 @@ export function applyRealFitParameters(project: Project, candidate: readonly num
     datasets: project.datasets.map(dataset => ({ ...dataset })) }
   parameters.forEach((parameter, index) => {
     const value = values[index]
-    switch (parameter.target) {
-      case 'angularResolution':
-        result.experiment.resolution.angularFwhm = value
-        for (const dataset of result.datasets) if (dataset.active) dataset.angularResolution = value
-        break
-      case 'intensityScale':
-        for (const dataset of result.datasets) if (dataset.active) dataset.intensityScale = value
-        break
-      case 'scriptParameter':
-        // CStateHandler::ImplementFitVariable explicitly skips missing script
-        // slots. Keep the bounded fit row for the optimizer and Q penalty.
-        writeFitTarget(result, parameter, value)
-        break
-      default:
-        if (!writeFitTarget(result, parameter, value)) {
-          throw new Error(`Fit parameter ${index + 1} (${parameter.target}) has no supported target in this project.`)
-        }
+    // Missing script slots still contribute to the optimizer and Q penalty.
+    if (!implementFitVariable(result, parameter, value) && parameter.target !== 'scriptParameter') {
+      throw new Error(`Fit parameter ${index + 1} (${parameter.target}) has no supported target in this project.`)
     }
     result.fit.parameters[index].value = value
   })

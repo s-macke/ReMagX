@@ -37,6 +37,7 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
 
 export async function saveAutosave(project: Project, fileName: string): Promise<void> {
   try {
+    if (!validateProject(project).ok) return
     const record: AutosaveRecord = { project, fileName, savedAt: Date.now() }
     await withStore('readwrite', (store) => store.put(record, KEY))
   } catch {
