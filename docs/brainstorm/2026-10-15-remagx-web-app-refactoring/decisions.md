@@ -1728,3 +1728,12 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   χ² below 1e-25 in Chromium. ResolutionFrame disables the two sample counts
   and fast energy convolution. Both widths and angular fast mode remain active.
   The numerical methods and fit-quality requirements are unchanged.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, finding 13.
+  Unit1.cpp captures polarization and scalar energy on the dataset before
+  BeforeCalculation. Apply that order to qz postprocessing. Keep the existing
+  per-point energy override and the separate resolution sample convention.
+  With the public fixture, pure π incidence and a doubled solver energy at
+  qz 0.55, the original reference returned 0.00077890719632954996. The real
+  browser worker agreed to within 1e-15, also reproducing the uncorrected
+  4.873605309266975e-7 control. No script API or tolerance changed.

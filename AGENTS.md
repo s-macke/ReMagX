@@ -581,6 +581,11 @@ leave A1–A5 open.
   explained. Disabled legacy resolution settings retain their stored values.
   581 app tests, lint/build, inventory and six Chromium checks pass.
 
+- [x] **13 — Use the incoming energy for π correction.**
+  A qz solver sees the BeforeCalculation energy change while the π correction
+  keeps the incoming measurement metadata. Serial state retains the solver
+  energy. 582 app tests, lint/build and the real Chromium regression pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

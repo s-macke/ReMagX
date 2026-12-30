@@ -82,6 +82,18 @@ test('the π analyzer gives zero error for matching original data in Summary, χ
   }
 })
 
+test('a BeforeCalculation energy change affects the solver and leaves the π correction at the incoming energy', async ({ page }) => {
+  const p = createDefaultProject()
+  p.experiment.polarization.beam1 = { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } }
+  p.experiment.qzScan = { ...p.experiment.qzScan, qzMin: 0, qzMax: .55, points: 2 }
+  p.scripts.beforeCalculation = 'energy = energy * 2'
+  await open(page, p, 'script.json')
+  expect((await diagram(page))[0][1][1]).toBeCloseTo(4.873605309266975e-7, 15)
+  p.calculation.postProcessing.divideByCos2ThetaSquared = true
+  await open(page, p, 'pi.json')
+  expect((await diagram(page))[0][1][1]).toBeCloseTo(7.7890719632955e-4, 15)
+})
+
 test('qz⁴ affects both exported series and selecting a dataset loads its experiment', async ({ page }) => {
   const p = measuredProject()
   p.calculation.postProcessing.multiplyByQz4 = true

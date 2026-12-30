@@ -144,10 +144,12 @@ function calculateInnerCurve(original: Project, tables: OpticalTable[], engine: 
   // CalcReflectivityEnergyResolution uses a fresh CDataSet for each sample:
   // it has no measured energy column and its default first beam is sigma.
   // This affects postprocessing only; the solver still uses state polarization.
+  // Button3Click captures the postprocessing energy and beams on the dataset
+  // before the hook. Keep the script's energy for the solver and serial state.
   const postProject = coordinates ? { ...project,
     experiment: { ...project.experiment, qzScan: { ...project.experiment.qzScan, useDatasetPoints: false } },
     calculation: { ...project.calculation, postProcessing: { ...project.calculation.postProcessing, divideByCos2ThetaSquared: false } },
-  } : project
+  } : { ...project, experiment: original.experiment }
   const result = postprocessParrattResult(postProject, qz, values, mode, undefined)
   return { ...result, opticalState: { layers: project.sample.layers, layerDepths: layerDepths.slice(), dielectricTensors, dielectricState, scatteringTensors, cursors },
     finalEnergy: project.experiment.energy, ...(scriptedProject ? { scriptedProject } : {}) }

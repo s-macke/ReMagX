@@ -1,6 +1,24 @@
 import { expect, it } from 'vitest'
 import { createDefaultProject } from './defaults'
 import { postprocessParrattResult } from './parrattResult'
+import { calculateRealCurve, type RealCalculationEngine } from './realCalculation'
+
+it('uses the pre-hook energy for π correction and returns the solver energy to serial calculations', () => {
+  const project = createDefaultProject()
+  project.experiment.polarization.beam1 = { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } }
+  project.experiment.qzScan = { ...project.experiment.qzScan, qzMin: 0, qzMax: .55, points: 2 }
+  project.calculation.postProcessing.divideByCos2ThetaSquared = true
+  project.scripts.beforeCalculation = 'energy = energy * 2'
+  const engine = { calculate(request) {
+    expect(request.energy).toBe(2 * project.experiment.energy)
+    return new Float64Array([1, 0, 4.873605309266975e-7, 0])
+  } } as RealCalculationEngine
+  const curve = calculateRealCurve(project, [], engine, 'qz', 'monochromatic', undefined,
+    (p, opticalState) => ({ project: { ...p, experiment: { ...p.experiment, energy: p.experiment.energy * 2 } }, opticalState }))
+  expect(curve.finalEnergy).toBe(2 * project.experiment.energy)
+  expect(curve.scriptedProject?.experiment.energy).toBe(curve.finalEnergy)
+  expect(curve.reflectivityPlus[1]).toBeCloseTo(7.7890719632955e-4, 15)
+})
 
 it('applies qz-fourth before asymmetry and averages the original asymmetry independently', () => {
   const project = createDefaultProject()
