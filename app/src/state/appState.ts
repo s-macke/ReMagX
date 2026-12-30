@@ -160,7 +160,7 @@ function invalidateFit(state: AppState, message: string): AppState {
   const active = state.fitStatus.running || state.fitStatus.evaluating
   return { ...state, fitEpoch: state.fitEpoch + 1, fitInvalidations: state.fitInvalidations + Number(active),
     fitStatus: { ...state.fitStatus, datasetPreview: undefined, workerPreviews: false, running: false, evaluating: false, parameters: null, values: null, chi2: null,
-      message: active ? message : state.fitStatus.message } }
+      iteration: 0, message: active ? message : null } }
 }
 
 // A mode switch changes which independent stack the shared table selection addresses.
@@ -193,9 +193,11 @@ export function reducer(state: AppState, action: Action): AppState {
       return reducer({ ...state, fitStatus: { ...finished, chi2: null, message } }, { type: 'appendDebug', lines: [message] })
     }
     const next = reducer(state, { type: 'updateProject', update: () => updated })
-    const message = `${result.stopped ? 'Stopped' : 'Finished'} after ${result.iterations} iterations.`
-    return reducer({ ...next, calculationPaused: result.stopped, fitStatus: { ...finished, chi2: result.chi2, message } },
-      { type: 'appendDebug', lines: [`${message} Chi^2: ${result.chi2.toPrecision(6)}`] })
+    const outcome = `${result.stopped ? 'Stopped' : 'Finished'} after ${result.iterations} iterations.`
+    const edited = state.project !== source
+    const message = edited ? `${outcome} Project edited during fitting. Press χ² to evaluate the updated project.` : outcome
+    return reducer({ ...next, calculationPaused: result.stopped, fitStatus: { ...finished, chi2: edited ? null : result.chi2, message } },
+      { type: 'appendDebug', lines: [`${outcome} Chi^2: ${result.chi2.toPrecision(6)}`] })
   }
   if (action.type === 'undo' || action.type === 'redo') {
     const { past, future } = state.history
@@ -215,7 +217,13 @@ export function reducer(state: AppState, action: Action): AppState {
   if (action.type === 'loadProject') return { ...invalidateFit(next, 'Fit cancelled because a project was loaded.'), history: emptyHistory(), calculationPaused: false, valueSlider: null }
   if (next.opticalTables !== state.opticalTables) next = invalidateFit(next, 'Fit cancelled because the material library changed.')
   if (next.project === state.project) return next
-  if (action.type === 'applyScriptExecution' || action.type === 'applyElementConversion' || action.type === 'applyLayerConversion' || fitStructureChanged(state.project, next.project)) next = { ...invalidateFit(next, 'Fit cancelled because project structure changed.'), valueSlider: null }
+  if (action.type === 'applyScriptExecution' || action.type === 'applyElementConversion' || action.type === 'applyLayerConversion' || fitStructureChanged(state.project, next.project)) {
+    next = { ...invalidateFit(next, 'Fit cancelled because project structure changed.'), valueSlider: null }
+  } else if (!next.fitStatus.running && (next.fitStatus.evaluating || next.fitStatus.chi2 !== null)) {
+    // A standalone score belongs to the project it evaluated. Advancing the
+    // epoch also rejects a late response. Live fits keep their own progress.
+    next = invalidateFit(next, 'χ² calculation cancelled because the project changed.')
+  }
   if (next.valueSlider && action.type !== 'slideValue') {
     const value = readValueCell(next.project, next.valueSlider.target)
     if (value === undefined) next = { ...next, valueSlider: null }

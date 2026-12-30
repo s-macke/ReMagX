@@ -60,6 +60,32 @@ test('a failed calculation cannot export another project’s curve, and a valid 
   await expect(page.getByRole('button', { name: 'Clear', exact: true })).toBeDisabled()
 })
 
+test('editing a layer clears the previous χ² and permits re-evaluation on the new project', async ({ page }) => {
+  await open(page, measuredProject(), 'exact.json')
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click()
+  await page.getByRole('button', { name: 'Start / Stop' }).click()
+  const panel = page.locator('#section-fit-start-stop')
+  const evaluate = panel.getByRole('button', { name: 'χ²', exact: true })
+  const score = panel.locator('.fit-status dd').last()
+  await evaluate.click()
+  await expect(panel).toContainText('χ² of the current parameters')
+  await expect(score).toHaveText('0')
+  const thickness = page.getByRole('textbox', { name: 'thickness of layer 1', exact: true })
+  await thickness.fill('20')
+  await thickness.press('Enter')
+  await expect(score).toHaveText('–')
+  await expect(panel).not.toContainText('χ² of the current parameters')
+  await evaluate.click()
+  await expect(panel).toContainText('χ² of the current parameters')
+  expect(Number(await score.textContent())).toBeCloseTo(4.272932067425979e-9, 15)
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click()
+  await expect(thickness).toHaveValue('10')
+  await expect(score).toHaveText('–')
+  await expect(panel).not.toContainText('χ² of the current parameters')
+  await evaluate.click()
+  await expect(score).toHaveText('0')
+})
+
 test('the π analyzer gives zero error for matching original data in Summary, χ² and a fixed fit', async ({ page }) => {
   const p = measuredProject()
   p.experiment.polarization.analyzer = 'pi'

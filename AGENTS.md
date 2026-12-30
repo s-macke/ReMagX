@@ -645,6 +645,13 @@ leave A1–A5 open.
   All 5,417 coordinates matched the original geometry at D-23. The two
   ASCII Chromium checks, 594 app tests, lint and build pass.
 
+- [x] **26 — Keep χ² tied to the evaluated project.**
+  Edits clear old scores and messages and invalidate pending evaluations.
+  Fits can continue during ordinary edits. The debug log keeps the
+  optimizer score and the panel requests re-evaluation after a concurrent
+  edit. All 598 app tests, lint/build, three Chromium tests and a delayed
+  real-worker reply check pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

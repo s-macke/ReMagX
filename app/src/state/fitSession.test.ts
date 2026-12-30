@@ -59,6 +59,69 @@ it('invalidates profile, element, script and fit-target structure changes and sa
   }
 })
 
+it('clears a standalone χ² and its message on edits, while view and file actions keep the score', () => {
+  const request = reducer(initialState(), { type: 'beginFit', parameters: null })
+  const scored = reducer(request, { type: 'fitEvent', epoch: request.fitEpoch,
+    event: { type: 'setFitStatus', fitStatus: { evaluating: false, chi2: 0, message: 'χ² of the current parameters.' } } })
+  const zoom = reducer(scored, { type: 'setPlotView', plotView: 'opticalProfile' })
+  const saved = reducer(zoom, { type: 'markSaved', fileName: 'work.json', project: scored.project, session: scored.fileSession })
+  expect(saved.fitStatus).toBe(scored.fitStatus)
+  expect(saved.fitStatus.chi2).toBe(0)
+  for (const action of [
+    { type: 'updateLayer', index: 1, patch: { thickness: 100 } },
+    { type: 'updateProject', update: p => ({ ...p, fit: { ...p.fit, errorFunction: 'lin-chi2' } }) },
+    { type: 'insertLayer' },
+    { type: 'clearOpticalTables' },
+    { type: 'loadProject', project: createDefaultProject(), fileName: 'new.json' },
+  ] satisfies Action[]) {
+    const next = reducer(saved, action)
+    expect(next.fitStatus).toMatchObject({ chi2: null, message: null, iteration: 0 })
+    expect(next.fitInvalidations).toBe(saved.fitInvalidations)
+  }
+  const edited = reducer(saved, { type: 'updateLayer', index: 1, patch: { thickness: 100 } })
+  const undone = reducer(edited, { type: 'undo' })
+  expect(undone.fitStatus).toMatchObject({ chi2: null, message: null })
+})
+
+it('rejects late χ², error and log messages for a project edited during evaluation', () => {
+  const start = reducer(initialState(), { type: 'beginFit', parameters: null })
+  const edited = reducer(start, { type: 'updateLayer', index: 1, patch: { thickness: 100 } })
+  expect(edited.fitStatus).toMatchObject({ evaluating: false, running: false, chi2: null })
+  expect(edited.fitInvalidations).toBe(start.fitInvalidations + 1)
+  expect(edited.fitEpoch).toBeGreaterThan(start.fitEpoch)
+  const late: FitEvent[] = [
+    { type: 'setFitStatus', fitStatus: { chi2: 0, message: 'χ² of the current parameters.' } },
+    { type: 'setFitStatus', fitStatus: { message: 'obsolete failure' } },
+    { type: 'appendDebug', lines: ['obsolete result'] },
+  ]
+  for (const event of late) expect(reducer(edited, { type: 'fitEvent', epoch: start.fitEpoch, event })).toBe(edited)
+  const retry = reducer(edited, { type: 'beginFit', parameters: null })
+  const result = reducer(retry, { type: 'fitEvent', epoch: retry.fitEpoch,
+    event: { type: 'setFitStatus', fitStatus: { evaluating: false, chi2: 2 } } })
+  expect(result.fitStatus.chi2).toBe(2)
+})
+
+it.each([true, false])('keeps edits and the best fit while withholding an obsolete score (stopped %s)', stopped => {
+  const start = fitting()
+  const result = { project: start.project, values: [27], chi2: 4, iterations: 3, stopped }
+  const finish = (state: typeof start) => reducer(state, { type: 'fitEvent', epoch: start.fitEpoch,
+    event: { type: 'completeFit', source: start.project, result } })
+  const complete = finish(start)
+  expect(complete.fitStatus.chi2).toBe(4)
+  expect(reducer(complete, { type: 'updateLayer', index: 1, patch: { thickness: 40 } }).fitStatus)
+    .toMatchObject({ chi2: null, message: null, iteration: 0 })
+
+  const edited = reducer(start, { type: 'updateLayer', index: 1, patch: { thickness: 40 } })
+  expect(edited.fitStatus.running).toBe(true)
+  const merged = finish(edited)
+  expect(merged.project.sample.layers[2].thickness).toBe(27)
+  expect(merged.project.sample.layers[1].thickness).toBe(40)
+  expect(merged.fitStatus).toMatchObject({ running: false, chi2: null, iteration: 3 })
+  expect(merged.fitStatus.message).toContain('Press χ²')
+  expect(merged.debugLog.at(-1)).toContain('Chi^2: 4')
+  expect(merged.calculationPaused).toBe(stopped)
+})
+
 it('rejects old evaluation and fit callbacks after a newer session starts', () => {
   const first = fitting()
   const second = reducer(first, { type: 'beginFit', parameters: null })

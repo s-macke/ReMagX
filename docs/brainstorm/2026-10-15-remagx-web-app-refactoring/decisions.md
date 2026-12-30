@@ -1854,3 +1854,14 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   using unchanged Variablen.cpp and the original fixed-angle expression
   passed D-23 for the two reported points, 5,054 further angle/energy
   pairs and 361 near-constant samples. No saved project is rewritten.
+
+- 2026-12-30 — Follow-up on 10c507d, finding 26. The current-parameter
+  score now expires on project changes, including numeric edits and
+  Undo/Redo. Navigation and Save preserve it. Advance the request epoch
+  on edits during a standalone evaluation. Ordinary edits during a fit
+  retain the fit and its progress. At completion or Stop, the fitted
+  values merge as before. If the project was edited, keep the optimizer
+  score in the debug log and request re-evaluation of the merged project.
+  A delayed Chromium worker reply with χ² = 0 could not replace the status
+  after changing 10 Å to 20 Å. Retry gave 4.272932067425979e-9 and restoring
+  10 Å gave zero. No objective or optimizer change.
