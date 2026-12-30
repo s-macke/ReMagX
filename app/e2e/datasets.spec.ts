@@ -59,5 +59,6 @@ test('dataset properties edit independently, undo, and survive a JSON save', asy
   dataset.polarization.beam2.pi.re = 0.75
   project.datasets[1].energyShift = 1.5
   project.activeDatasetIndex = 1
+  project.experiment.energy = project.datasets[1].energy
   expect(saved).toEqual(project)
 })

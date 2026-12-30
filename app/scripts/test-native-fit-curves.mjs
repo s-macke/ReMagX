@@ -105,7 +105,8 @@ try {
       if (variant === 'complex') {
         dataset.polarization.beam1 = { sigma: { re: .6, im: .2 }, pi: { re: -.4, im: .5 } }
         dataset.polarization.beam2 = { sigma: { re: .3, im: -.2 }, pi: { re: .6, im: .1 } }
-        dataset.polarization.analyzer = 'pi'
+        project.experiment.polarization.analyzer = 'pi'
+        dataset.polarization.analyzer = 'none'
       }
       if (variant === 'broadened-corrections') {
         project.experiment.resolution.energyFwhm = 3

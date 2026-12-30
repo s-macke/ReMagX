@@ -84,6 +84,7 @@ it('reports independent curves from the best evaluation without recalculating or
   }
   runRealFit(project, [], engine, minimize, progress => {
     expect(progress.datasetPreview).toMatchObject({ datasetIndex: 1, scan: 'qz', beams: 'monochromatic', qz: [.07] })
+    expect(progress.datasetPreview!.measurement?.qz).toEqual([.07])
     curves.push(progress.datasetPreview!.qz.slice())
     progress.datasetPreview!.qz[0] = 999
     progress.datasetPreview!.reflectivityPlus[0] = 999

@@ -296,10 +296,11 @@ ProjectDocument ProjectDocument::for_fit_dataset(size_t index) const {
     experiment["energy"] = dataset.at("energy");
     experiment["resolution"]["angularFwhm"] = dataset.at("angularResolution");
     experiment["qzScan"]["useDatasetPoints"] = true;
-    Json polarization{{"analyzer", dataset.at("polarization").at("analyzer")}};
+    // CalcErrorOfDataset replaces the incident beams. The analyzer is a
+    // separate experiment setting in 2.6, even in a multi-dataset fit.
+    auto& polarization = experiment["polarization"];
     for (const auto* beam : {"beam1", "beam2"}) for (const auto* component : {"sigma", "pi"}) for (const auto* part : {"re", "im"})
         polarization[beam][component][part] = dataset.at("polarization").at(beam).at(component).at(part);
-    experiment["polarization"] = std::move(polarization);
     return ProjectDocument(std::make_shared<Storage>(std::move(document)), false);
 }
 

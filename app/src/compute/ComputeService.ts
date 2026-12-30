@@ -72,6 +72,7 @@ export interface DepthProfile {
 
 // Curve from the actual best objective evaluation, not a separate redraw.
 export interface FitDatasetPreview {
+  measurement?: Project['datasets'][number]['columns']
   datasetIndex: number
   scan: 'qz' | 'energy'
   beams: 'monochromatic' | 'dichroic'

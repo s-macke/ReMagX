@@ -1,5 +1,6 @@
 import { wavelengthFromEnergy } from './units'
-import type { MeasuredCurve } from './datasets'
+import { measuredSeries, type MeasuredCurve } from './datasets'
+import type { Dataset, Project } from './project'
 
 export interface CurveSeries {
   label: string
@@ -17,6 +18,19 @@ export interface CalculatedCurve {
 }
 
 type MeasurementSeries = { label: string; curve: MeasuredCurve }[]
+
+// Match both series to one simulation snapshot. Invalid postprocessing must
+// surface as a calculation error, including when a fit preview is displayed.
+export function projectPlot(project: Project, curve: CalculatedCurve | null,
+  mode: 'monochromatic' | 'dichroic' | 'asymmetry' | null, preview?: Dataset['columns']) {
+  try {
+    const measured = mode && curve && (curve.axis === 'energy' || curve.axis === 'qz')
+      ? measuredSeries(project, mode, curve.axis, preview) : []
+    return plotCoordinates(curve, measured, project.experiment.qzScan.showAngle, project.experiment.energy)
+  } catch (error) {
+    return { curve: null, measured: [], error: error instanceof Error ? error.message : String(error) }
+  }
+}
 
 // Legacy DrawReflectivity/DrawReflectivityMag use the current experiment energy for both
 // simulation and measurement, after measurement shifts. qz = 2 k0 sin(theta).

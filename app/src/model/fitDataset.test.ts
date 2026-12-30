@@ -78,3 +78,11 @@ it('rejects malformed/unsupported inputs and numerical overflow without modifyin
   project.datasets[0].columns = { qz: [1], electronYield: [1] }
   expect(() => prepareFitDataset(project, 0)).toThrow('supported')
 })
+
+it('keeps the experiment analyzer even for legacy datasets whose analyzer defaults to none', () => {
+  const project = createDefaultProject()
+  project.datasets = [fixture()]
+  project.experiment.polarization.analyzer = 'pi'
+  expect(prepareFitDataset(project, 0).project.experiment.polarization.analyzer).toBe('pi')
+  expect(project.datasets[0].polarization.analyzer).toBe('none')
+})

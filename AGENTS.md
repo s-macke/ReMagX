@@ -566,6 +566,15 @@ leave A1–A5 open.
   and writes. Keyboard Open/Save commits valid edits and Escape discards them.
   569 unit tests, lint, build and 15 Chromium persistence/session tests pass.
 
+- [x] **02–06, 09, 14, 17 — Keep datasets and exports consistent.**
+  Dataset selection loads its incident beams, energy and angular resolution.
+  The instrument retains its analyzer. Measurement correction is shared by
+  fit and plot. Failed or pending calculations cannot export an older result.
+  ASCII input preserves column positions and constant-energy qz scans, even
+  with large previews. Element exports contain the active profiles. 576 app
+  tests, lint/build, 18 Chromium checks, inventory, 33 native tests and the
+  native dataset and fit-curve comparisons pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

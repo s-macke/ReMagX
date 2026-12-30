@@ -114,9 +114,9 @@ export function runRealFit(project: Project, tables: OpticalTable[],
     }
     runHook(1) // CMultiFit::Error explicitly renews before every objective.
     let preview: FitDatasetPreview | undefined
-    const evaluated = evaluateProjectDatasetError(current, tables, engine, opticalState, (index, scan, beams, curve) => {
+    const evaluated = evaluateProjectDatasetError(current, tables, engine, opticalState, (index, scan, beams, curve, measurement) => {
       if (index === project.activeDatasetIndex) {
-        preview = { datasetIndex: index, scan, beams, qz: curve.qz, ...(curve.energy ? { energy: curve.energy } : {}),
+        preview = { datasetIndex: index, scan, beams, measurement, qz: curve.qz, ...(curve.energy ? { energy: curve.energy } : {}),
           reflectivityPlus: curve.reflectivityPlus, reflectivityMinus: curve.reflectivityMinus, asymmetry: curve.asymmetry }
       }
     }, beforeCalculation)

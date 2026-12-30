@@ -3,6 +3,7 @@
 // intensity (R + offset) * scale.
 
 import type { Dataset, Project } from './project'
+import { postprocessDatasetColumns } from './datasetPostprocessing'
 
 export interface MeasuredCurve {
   x: number[]
@@ -14,6 +15,40 @@ export type MeasuredQuantity = 'reflectivity' | 'reflectivityPlus' | 'reflectivi
 export function activeDataset(project: Project): Dataset | undefined {
   const index = project.activeDatasetIndex
   return index === null ? undefined : project.datasets[index]
+}
+
+// 2.6 stores the analyzer on the instrument, separate from the two incident
+// beams copied by Button20Click and CalcErrorOfDataset.
+export function datasetExperiment(project: Project, dataset: Dataset): Project['experiment'] {
+  const { experiment } = project
+  return {
+    ...experiment, energy: dataset.energy,
+    resolution: { ...experiment.resolution, angularFwhm: dataset.angularResolution },
+    polarization: { ...dataset.polarization, analyzer: experiment.polarization.analyzer },
+  }
+}
+
+export function selectDataset(project: Project, index: number): Project {
+  const dataset = project.datasets[index]
+  if (!dataset) return project
+  const experiment = datasetExperiment(project, dataset)
+  // Legacy energy scans may have no usable scalar. The editable experiment
+  // still requires positive energy, independent of the per-point energies.
+  if (experiment.energy <= 0) experiment.energy = project.experiment.energy
+  return { ...project, activeDatasetIndex: index, experiment: structuredClone(experiment) }
+}
+
+// CDataSet::Adapt then PostModifications. Process in acquisition order before
+// sorting for display. The fit, Summary and plot must compare the same values.
+export function prepareMeasurement(local: Project, dataset: Dataset): Dataset['columns'] {
+  const source = dataset.columns
+  const columns: Dataset['columns'] = { ...source,
+    qz: source.qz.map(value => Math.abs(dataset.qzShift) > 1e-10 ? value + dataset.qzShift : value),
+    energy: source.energy?.map(value => Math.abs(dataset.energyShift) > 1e-10 ? value + dataset.energyShift : value) }
+  for (const name of ['reflectivity', 'reflectivityPlus', 'reflectivityMinus', 'electronYield'] as const) {
+    if (source[name]) columns[name] = source[name].map(value => (value + dataset.intensityOffset) * dataset.intensityScale)
+  }
+  return postprocessDatasetColumns(local, columns)
 }
 
 export function adaptedMeasurement(
@@ -52,7 +87,8 @@ export function deleteDataset(project: Project, index: number): Project {
   let activeDatasetIndex: number | null = active
   if (active === index) activeDatasetIndex = datasets.length > 0 ? Math.min(index, datasets.length - 1) : null
   else if (active !== null && active > index) activeDatasetIndex = active - 1
-  return { ...project, datasets, activeDatasetIndex }
+  const updated = { ...project, datasets, activeDatasetIndex }
+  return active === index && activeDatasetIndex !== null ? selectDataset(updated, activeDatasetIndex) : updated
 }
 
 export function updateDataset(project: Project, index: number, patch: Partial<Dataset>): Project {
@@ -74,12 +110,19 @@ const quantityLabels: Record<MeasuredQuantity, string> = {
 }
 
 // The active dataset's curves for a mode and axis, with the dataset corrections applied.
-export function measuredSeries(project: Project, mode: 'monochromatic' | 'dichroic' | 'asymmetry', axis: 'qz' | 'energy'): { label: string; curve: MeasuredCurve }[] {
+export function measuredSeries(project: Project, mode: 'monochromatic' | 'dichroic' | 'asymmetry', axis: 'qz' | 'energy',
+  preview?: Dataset['columns']): { label: string; curve: MeasuredCurve }[] {
   const dataset = activeDataset(project)
   if (!dataset) return []
+  const columns = preview ?? prepareMeasurement({ ...project, experiment: datasetExperiment(project, dataset) }, dataset)
+  const xs = columns[axis]
+  if (!xs?.length) return []
+  const order = xs.map((_, i) => i).sort((a, b) => xs[a] - xs[b])
   return measuredQuantities(mode).flatMap((quantity) => {
-    const curve = adaptedMeasurement(dataset, quantity, axis)
-    return curve ? [{ label: quantityLabels[quantity], curve }] : []
+    const values = columns[quantity]
+    return values?.length ? [{ label: quantityLabels[quantity], curve: {
+      x: order.map(i => xs[i]), y: order.map(i => values[i]),
+    } }] : []
   })
 }
 

@@ -4,8 +4,8 @@ import { useMaterialLibrary } from './state/useMaterialLibrary'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { projectExamples, useProjectFileCommands } from './state/useProjectFileCommands'
-import { plotCoordinates } from './model/plotCoordinates'
-import { measuredSeries } from './model/datasets'
+import { projectPlot } from './model/plotCoordinates'
+import { selectDataset } from './model/datasets'
 import { canRemoveSlab } from './model/elements'
 import { applyFitValues } from './model/fitTargets'
 import { canRemoveLayer } from './model/layers'
@@ -63,7 +63,7 @@ function Workspace() {
   const liveCurve = useMemo(() => plotView === 'scan'
     ? fitPreviewCurve(fitStatus.datasetPreview, project.activeDatasetIndex, scanKind === 'energyScan' ? 'energy' : 'qz', displayMode)
     : null, [fitStatus.datasetPreview, project.activeDatasetIndex, scanKind, displayMode, plotView])
-  const calculation = workerFit ? { ...backgroundCalculation, curve: liveCurve, busy: true, stopped: false, error: null } : backgroundCalculation
+  const calculation = workerFit ? { ...backgroundCalculation, project, curve: liveCurve, busy: true, stopped: false, error: null } : backgroundCalculation
   usePersistence()
   useMaterialLibrary()
   const unsaved = project !== state.savedProject
@@ -95,19 +95,17 @@ function Workspace() {
   }
 
 
-  const measured = useMemo(
-    () => (plotView === 'scan' ? measuredSeries(project, displayMode, scanKind === 'energyScan' ? 'energy' : 'qz') : []),
-    [project, scanKind, displayMode, plotView],
-  )
-
-  const plot = useMemo(() => plotCoordinates(calculation.curve, measured, project.experiment.qzScan.showAngle, project.experiment.energy), [calculation.curve, measured, project.experiment.qzScan.showAngle, project.experiment.energy])
+  const preview = workerFit ? fitStatus.datasetPreview?.measurement : undefined
+  const plot = useMemo(() => projectPlot(calculation.project, calculation.curve, plotView === 'scan' ? displayMode : null, preview),
+    [calculation.project, calculation.curve, displayMode, plotView, preview])
+  const canExport = !!plot.curve && !calculation.busy && !calculation.stopped
   const calculationError = plot.error ?? calculation.error
   if (calculationErrorDetails !== null && calculationErrorDetails !== calculationError) setCalculationErrorDetails(null)
 
   const baseName = state.fileName.replace(/\.json$/i, '')
   const saveDiagramData = () => {
     const curve = plot.curve
-    if (!curve) return
+    if (!canExport || !curve) return
     const xLabel = curve.axis === 'angle' ? 'theta (degrees)' : curve.axis === 'qz' ? 'qz (1/A)' : curve.axis === 'energy' ? 'energy (eV)' : 'z (A)'
     downloadText(`${baseName}-diagram.txt`, seriesToText(xLabel, diagramSeries(curve, plot.measured)))
   }
@@ -154,7 +152,7 @@ function Workspace() {
         { label: 'Save As…   Ctrl+Shift+S', onSelect: () => void save(true) },
         'separator',
         { label: 'Import Datasets… (ASCII)', onSelect: () => void importDatasets() },
-        { label: 'Save diagram data', onSelect: saveDiagramData, disabled: !plot.curve },
+        { label: 'Save diagram data', onSelect: saveDiagramData, disabled: !canExport },
         { label: 'Export Table as ASCII', onSelect: () => downloadText(`${baseName}-layers.txt`, layerTableToText(project)) },
         'separator',
         ...projectExamples.map((example) => ({ label: example.label, onSelect: () => openExample(example) })),
@@ -255,7 +253,7 @@ function Workspace() {
       />
       <main className="workspace">
         <div className="layer-stack"><LayerTable onProperties={index => setMaterialDialog({ index, epoch: state.fitEpoch })} /><ValueSlider /></div>
-        <PlotPanel curve={plot.curve} measured={plot.measured} />
+        <PlotPanel key={state.fileSession} curve={plot.curve} measured={plot.measured} canExport={canExport} />
         <aside className="workspace__side">
           <SidePanel />
           <ModePanel
@@ -299,7 +297,7 @@ function Workspace() {
             setAsciiFile(null)
             dispatch({
               type: 'updateProject',
-              update: (p) => ({ ...p, datasets: [...p.datasets, dataset], activeDatasetIndex: p.datasets.length }),
+              update: (p) => selectDataset({ ...p, datasets: [...p.datasets, dataset] }, p.datasets.length),
             })
           }}
         />

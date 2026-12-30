@@ -20,13 +20,14 @@ interface HeldCurve {
 }
 
 interface PlotPanelProps {
+  canExport: boolean
   curve: CalculatedCurve | null
   measured: { label: string; curve: MeasuredCurve }[]
 }
 
 // Plot of simulated and measured curves (legacy colors: simulated red, measured green) with the
 // legacy Hold / Clear / Scale buttons. Drag to zoom; the zoom is kept while values change.
-export function PlotPanel({ curve, measured }: PlotPanelProps) {
+export function PlotPanel({ curve, measured, canExport }: PlotPanelProps) {
   const [propertiesByView, setPropertiesByView] = useState<Record<string, PlotProperties>>({})
   const [propertiesDraft, setPropertiesDraft] = useState<PlotProperties | null>(null)
   const viewKey = `${curve?.axis}:${curve?.logScale}:${curve?.yLabel}`
@@ -43,7 +44,7 @@ export function PlotPanel({ curve, measured }: PlotPanelProps) {
   }
   const [held, setHeld] = useState<HeldCurve | null>(null)
 
-  const lineSource = useMemo(() => plotLineSource(curve, measured, logX, logY), [curve, measured, logX, logY])
+  const lineSource = useMemo(() => canExport ? plotLineSource(curve, measured, logX, logY) : null, [canExport, curve, measured, logX, logY])
   const lineInput = useMemo(() => lineSource && area ? { source: lineSource, area } : null, [lineSource, area])
   const lineFit = usePlotLineFit(lineInput)
   const [lineResultOpen, setLineResultOpen] = useState(false)
@@ -66,7 +67,7 @@ export function PlotPanel({ curve, measured }: PlotPanelProps) {
   }
 
   const exportPlot = async (action: 'data' | 'graphic' | 'picture') => {
-    if (!curve || !plotRef.current) return
+    if (!canExport || !curve || !plotRef.current) return
     setExportMessage('')
     try {
       if (action === 'data') {
@@ -141,13 +142,13 @@ export function PlotPanel({ curve, measured }: PlotPanelProps) {
         <details className="plot-panel__export">
           <summary>Export</summary>
           <div>
-            <button type="button" disabled={!curve} onClick={() => void exportPlot('data')}>Copy data to clipboard</button>
-            <button type="button" disabled={!curve} onClick={() => void exportPlot('graphic')}>Copy graphic to clipboard</button>
-            <button type="button" disabled={!curve} onClick={() => void exportPlot('picture')}>Save Picture</button>
+            <button type="button" disabled={!canExport} onClick={() => void exportPlot('data')}>Copy data to clipboard</button>
+            <button type="button" disabled={!canExport} onClick={() => void exportPlot('graphic')}>Copy graphic to clipboard</button>
+            <button type="button" disabled={!canExport} onClick={() => void exportPlot('picture')}>Save Picture</button>
           </div>
         </details>
         <button type="button" onClick={zoomOut} disabled={!curve} title="Double the visible range around the plot center">Zoom Out</button>
-        <button type="button" onClick={hold} disabled={!curve} title="Keep the current simulation as a reference curve">
+        <button type="button" onClick={hold} disabled={!canExport} title="Keep the current simulation as a reference curve">
           Hold
         </button>
         <button type="button" onClick={() => setHeld(null)} disabled={!held} title="Remove the reference curve">

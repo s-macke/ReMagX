@@ -9,6 +9,7 @@ import {
   type Separator,
 } from '../import/asciiData'
 import type { Dataset } from '../model/project'
+import { activeDataset } from '../model/datasets'
 import { useAppState } from '../state/context'
 import { CheckboxField, Field, NumberField } from './form'
 
@@ -39,7 +40,10 @@ export function AsciiImportDialog({
 
   const importDataset = () => {
     try {
-      onImport(buildDataset(table, effectiveRoles, { title, sourceFile: fileName, energy, polarization: project.experiment.polarization }))
+      const active = activeDataset(project)
+      onImport(buildDataset(table, effectiveRoles, { title, sourceFile: fileName, energy, polarization: project.experiment.polarization,
+        angularResolution: project.experiment.resolution.angularFwhm,
+        intensityScale: active?.intensityScale, intensityOffset: active?.intensityOffset }))
     } catch (e) {
       setError((e as Error).message)
     }
@@ -99,7 +103,7 @@ export function AsciiImportDialog({
             </table>
           </div>
         )}
-        {error && <p className="status-bar__error">{error}</p>}
+        {error && <p role="alert" className="status-bar__error">{error}</p>}
         <div className="dialog__actions">
           <button type="button" onClick={onCancel}>
             Cancel

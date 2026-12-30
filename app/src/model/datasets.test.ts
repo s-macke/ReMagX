@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultProject } from './defaults'
-import { datasetMetadata, deleteDataset, measuredSeries, moveDataset } from './datasets'
+import { datasetMetadata, deleteDataset, measuredSeries, moveDataset, selectDataset } from './datasets'
 import type { Dataset, Project } from './project'
 
 function withDatasets(titles: string[], active: number | null): Project {
@@ -67,4 +67,41 @@ it('describes stored measurement columns and switches the energy editor only for
   expect(datasetMetadata(dataset).energyScan).toBe(false)
   dataset.columns = { qz: [0.1, 0.2], energy: [700, 701], reflectivity: [1, 2], asymmetry: [0, 0], reflectivityPlus: [1, 2], reflectivityMinus: [1, 2], electronYield: [3, 4] }
   expect(datasetMetadata(dataset)).toEqual({ energyScan: true, type: 'energy R0 Asym R+ R− TEY', points: 2 })
+})
+
+it('selects incident beams, energy and width without replacing the instrument analyzer or fit flags', () => {
+  const project = withDatasets(['A', 'B'], 0)
+  project.experiment.polarization.analyzer = 'pi'
+  const target = project.datasets[1]
+  target.active = false
+  target.energy = 920
+  target.angularResolution = .003
+  target.polarization = { ...structuredClone(target.polarization), analyzer: 'none',
+    beam1: { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } } }
+  const before = structuredClone(project)
+  const next = selectDataset(project, 1)
+  expect(next.activeDatasetIndex).toBe(1)
+  expect(next.datasets[1].active).toBe(false)
+  expect(next.experiment).toMatchObject({ energy: 920, resolution: { angularFwhm: .003 },
+    polarization: { ...target.polarization, analyzer: 'pi' } })
+  expect(next.experiment.polarization.beam1).not.toBe(target.polarization.beam1)
+  expect(project).toEqual(before)
+})
+
+it('compares measurements after corrections in acquisition order, then sorts for display', () => {
+  const p = withDatasets(['scan'], 0)
+  const d = p.datasets[0]
+  d.columns = { qz: [.2, .1], reflectivity: [.5, 1], reflectivityPlus: [.5, .4],
+    reflectivityMinus: [.3, .1], asymmetry: [.25, .6] }
+  const before = structuredClone(d)
+  p.calculation.postProcessing.multiplyByQz4 = true
+  const corrected = measuredSeries(p, 'monochromatic', 'qz')[0].curve
+  expect(corrected.x).toEqual([.1, .2])
+  expect(corrected.y[0]).toBeCloseTo(.0001, 15)
+  expect(corrected.y[1]).toBeCloseTo(.0008, 15)
+  p.calculation.postProcessing.multiplyByQz4 = false
+  p.calculation.asymmetryDefinition = 'difference'
+  expect(measuredSeries(p, 'asymmetry', 'qz')[0].curve.y).toEqual([.4 - .1, .5 - .3])
+  expect(measuredSeries(p, 'monochromatic', 'qz', { qz: [.3], reflectivity: [.75] })[0].curve).toEqual({ x: [.3], y: [.75] })
+  expect(d).toEqual(before)
 })

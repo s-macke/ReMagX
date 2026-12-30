@@ -52,3 +52,50 @@ describe('ASCII export', () => {
     expect(lines.at(-1)?.startsWith('bulk')).toBe(true)
   })
 })
+
+it('exports every element with scalar factors and slabs ambient first, never the dormant compound stack', () => {
+  const p = createDefaultProject()
+  p.sample.mode = 'element'
+  p.sample.elementProfiles = ['Ni', 'Fe'].map(element => ({
+    element, f1: 10, f2: 2, f1Mag: -.005, f2Mag: 1e-14,
+    slabs: [{ thickness: 0, density: .03, roughness: 1 }, { thickness: 17, density: .04, roughness: .5 }],
+  }))
+  const output = layerTableToText(p)
+  for (const element of ['Ni', 'Fe']) {
+    expect(output).toContain(element + '\t10\t2\t-0.005\t1e-14\n# No\td/A\tdensity\tsigma/A\n1\t17\t0.04\t0.5\n0\t0\t0.03\t1')
+  }
+  expect(output).not.toContain('Cu')
+  expect(p.sample.elementProfiles[0].slabs[0].thickness).toBe(0)
+  p.sample.elementProfiles = []
+  expect(layerTableToText(p)).toBe('# No element profiles\n')
+})
+
+describe('measurement integrity', () => {
+  it('preserves empty fields and reports exact source lines including comments and headers', () => {
+    const table = parseAsciiTable('header\n# comment\n0.1;1;0.8\n0.15;;0.7\n0.2;0.5;0.4',
+      { startLine: 2, separator: 'semicolon', decimalComma: false })
+    expect(table.rows[1]).toEqual([.15, null, .7])
+    expect(() => buildDataset(table, ['qz', 'reflectivityPlus', 'reflectivityMinus'], meta)).toThrow(/Line 4, column 2.*R\+/)
+    expect(buildDataset(table, ['qz', 'ignore', 'reflectivityMinus'], meta).columns.reflectivityMinus).toEqual([.8, .7, .4])
+    for (const [separator, text] of [['tab', '\t.9\n.2\t.8'], ['comma', '.1,\n.2,.8'], ['whitespace', '.1\n.2 .8']] as const) {
+      const bad = parseAsciiTable(text, { startLine: 1, separator, decimalComma: false })
+      expect(() => buildDataset(bad, ['qz', 'reflectivity'], meta)).toThrow(/Line 1, column/)
+    }
+  })
+
+  it('uses the first energy within 0.001 eV and inherits the experimental resolution and measurement scaling', () => {
+    const settings = { ...meta, angularResolution: .003, intensityScale: 3, intensityOffset: .001 }
+    const input = (last: number) => buildDataset(parseAsciiTable('0.1 1 800\n0.2 0.2 ' + last,
+      { startLine: 1, separator: 'whitespace', decimalComma: false }), ['qz', 'reflectivity', 'energy'], settings)
+    const constant = input(800.0009)
+    expect(constant).toMatchObject({ energy: 800, angularResolution: .003, intensityScale: 3, intensityOffset: .001 })
+    expect(constant.columns.energy).toBeUndefined()
+    expect(input(800.0011).columns.energy).toEqual([800, 800.0011])
+  })
+
+  it('previews 150,000 rows without using one function argument per row', () => {
+    const table = parseAsciiTable('.01 .002\n'.repeat(150000), { startLine: 1, separator: 'whitespace', decimalComma: false })
+    expect(table.rows).toHaveLength(150000)
+    expect(table.columnCount).toBe(2)
+  })
+})

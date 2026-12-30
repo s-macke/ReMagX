@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { ComputeService } from '../../compute/ComputeService'
 import { computeService } from '../../compute/sharedComputeService'
 import { tableKinds } from '../../import/tables'
-import { datasetMetadata, deleteDataset, moveDataset, updateDataset } from '../../model/datasets'
+import { datasetMetadata, deleteDataset, moveDataset, selectDataset, updateDataset } from '../../model/datasets'
 import { buildProfileSpline, profileBindingOptions, removeMagneticProfile } from '../../model/magneticProfiles'
 import { MaterialElementsAction } from '../MaterialElementsAction'
 import { LayerConversionDialog } from '../LayerConversionDialog'
@@ -38,7 +38,7 @@ export function DatasetSection() {
         {project.datasets.map((d, index) => (
           <li key={index} className={index === active ? 'is-selected' : undefined}>
             <label className="dataset-list__select">
-              <input type="radio" name="active-dataset" checked={index === active} onChange={() => update((p) => ({ ...p, activeDatasetIndex: index }))} />
+              <input type="radio" name="active-dataset" checked={index === active} onChange={() => update((p) => selectDataset(p, index))} />
               <span className="dataset-list__title">{d.title || `dataset ${index + 1}`}</span>
               <span className="dataset-list__meta">
                 {d.energy} eV · {d.columns.qz.length} pts

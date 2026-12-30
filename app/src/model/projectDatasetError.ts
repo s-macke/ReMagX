@@ -2,7 +2,7 @@ import type { SummaryDataset } from './summary'
 import type { OpticalTable } from '../import/tables'
 import type { SerialOpticalState } from './refreshOpticalConstants'
 import { prepareProjectOptics, refreshStrictProjectOptics } from './projectOptics'
-import type { Project } from './project'
+import type { Dataset, Project } from './project'
 import { prepareFitDataset, type FitErrorMode } from './fitDataset'
 import { calculateRealCurve, type RealCalculationEngine, type RealCurve, type RealBeforeCalculation } from './realCalculation'
 
@@ -37,10 +37,13 @@ export function prepareStandaloneDatasetError(project: Project, tables: OpticalT
     ? refreshStrictProjectOptics(prepared, tables, engine) : prepared
 }
 
+type DatasetObserver = (index: number, scan: 'qz' | 'energy', beams: 'monochromatic' | 'dichroic',
+  curve: RealCurve, measurement: Dataset['columns']) => void
+
 // Return the serial state as well as the objective for the optimizer's next candidate.
 export function evaluateProjectDatasetError(project: Project, tables: OpticalTable[],
   engine: RealCalculationEngine & { fitError: FitErrorCalculator }, previous?: SerialOpticalState,
-  observe?: (index: number, scan: 'qz' | 'energy', beams: 'monochromatic' | 'dichroic', curve: RealCurve) => void, beforeCalculation?: RealBeforeCalculation) {
+  observe?: DatasetObserver, beforeCalculation?: RealBeforeCalculation) {
   const evaluation = datasetErrorSteps(project, engine.fitError, previous, observe)
   let step = evaluation.next()
   while (!step.done) {
@@ -63,7 +66,7 @@ export async function evaluateProjectDatasetErrorAsync(project: Project,
 }
 
 function* datasetErrorSteps(project: Project, fitError: FitErrorCalculator, previous?: SerialOpticalState,
-  observe?: (index: number, scan: 'qz' | 'energy', beams: 'monochromatic' | 'dichroic', curve: RealCurve) => void, summary?: SummaryDataset[]): Generator<
+  observe?: DatasetObserver, summary?: SummaryDataset[]): Generator<
     { prepared: ReturnType<typeof prepareFitDataset>; opticalState?: SerialOpticalState },
     { error: number; project: Project; opticalState?: SerialOpticalState }, RealCurve> {
   let current = project
@@ -107,7 +110,7 @@ function* datasetErrorSteps(project: Project, fitError: FitErrorCalculator, prev
         ...(asymmetry ? { asymmetry: [...curve.asymmetry] } : dichroic
           ? { reflectivityPlus: [...curve.reflectivityPlus], reflectivityMinus: [...curve.reflectivityMinus] }
           : { reflectivity: [...curve.reflectivityPlus] }) } })
-    observe?.(index, prepared.scan, prepared.beams, curve)
+    observe?.(index, prepared.scan, prepared.beams, curve, columns)
   }
   return { error: total, project: current, opticalState }
 }

@@ -1703,3 +1703,16 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   or private-corpus comparisons were run locally. A1–A5 remain open.
 
 - 2026-12-30 — User requested fixes for the original-comparison review on 8dd5982. Findings 01, 12 and 15 address the project snapshot that survives a fit, edit or file operation. The evaluated scripted target and raw fit variable are saved separately. An invalid fit result or transfer cannot enter history, and explicit saves and IndexedDB writes validate before replacing data. Resolution and scale transfers use the same included-dataset rules as the real candidate mapper. Valid number drafts commit before keyboard file commands. Escape discards a draft. Chromium reproduced the formerly unreadable project as a successful 9.5 Å save and autosave with −0.5 as the raw variable, χ² = 0 after reload, and explicit rejection of transferring the negative start. All 569 public unit tests passed (seven optional skips), along with lint, build, 15 Chromium persistence/session checks and diff checks. No change to Lua globals, optimizer policy, tolerances or original sources.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, findings 02–06, 09, 14 and 17.
+  Use the experiment analyzer with the dataset incident beams as in CError.cpp.
+  The original fixed-fit π and no-analyzer cases now give χ² of 0 and
+  5.2346810585941075 in the Lua-enabled native build. Chromium confirmed π
+  in Summary, χ² and fitting, matched measured and calculated qz⁴ exports,
+  project replacement after a failed calculation, and the Ni slab export.
+  A constant-energy ASCII scan at 800 eV with inherited width 0.003 reproduces
+  the original χ² of 6.4667245187107554 within 1e-12. Explicit separators
+  retain blanks. Missing assigned cells report their line and column.
+  A 150,000-row file reached preview. Native/web comparisons passed 110
+  dataset, 204 curve/error, 52 serial cases and 48 seven-candidate sequences.
+  No acceptance threshold or original input was changed.

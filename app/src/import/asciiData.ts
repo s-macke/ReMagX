@@ -28,7 +28,8 @@ export const columnRoleLabels: Record<ColumnRole, string> = {
 }
 
 export interface AsciiTable {
-  rows: number[][]
+  rows: (number | null)[][]
+  lineNumbers: number[]
   columnCount: number
   skippedLines: number[] // 1-based line numbers that were not numeric data
 }
@@ -41,22 +42,30 @@ const splitters: Record<Separator, RegExp> = {
 }
 
 export function parseAsciiTable(text: string, options: AsciiOptions): AsciiTable {
-  const rows: number[][] = []
+  const rows: AsciiTable['rows'] = []
+  const lineNumbers: number[] = []
+  let columnCount = 0
   const skippedLines: number[] = []
   text.split('\n').forEach((rawLine, index) => {
     const lineNumber = index + 1
     if (lineNumber < options.startLine) return
-    const line = rawLine.replace(/\r$/, '').trim()
-    if (line === '' || line.startsWith('#')) return
-    const cells = line.split(splitters[options.separator]).map((cell) => cell.trim()).filter((cell) => cell !== '')
-    const values = cells.map((cell) => Number(options.decimalComma ? cell.replace(',', '.') : cell))
-    if (values.length === 0 || values.some((v) => !Number.isFinite(v))) {
+    const trimmed = rawLine.trim()
+    if (trimmed === '' || trimmed.startsWith('#')) return
+    // Explicit separators preserve empty cells, including leading/trailing tabs.
+    const line = options.separator === 'whitespace' ? trimmed : rawLine
+    const values = line.split(splitters[options.separator]).map(raw => {
+      const cell = raw.trim()
+      return cell === '' ? null : Number(options.decimalComma ? cell.replace(',', '.') : cell)
+    })
+    if (values.every(v => v === null) || values.some(v => v !== null && !Number.isFinite(v))) {
       skippedLines.push(lineNumber)
       return
     }
     rows.push(values)
+    lineNumbers.push(lineNumber)
+    columnCount = Math.max(columnCount, values.length)
   })
-  return { rows, columnCount: Math.max(0, ...rows.map((r) => r.length)), skippedLines }
+  return { rows, lineNumbers, columnCount, skippedLines }
 }
 
 // Guesses roles for a fresh file: first column qz, second R0, the rest ignored.
@@ -69,33 +78,48 @@ export interface DatasetMetadata {
   sourceFile: string
   energy: number
   polarization: Polarization
+  angularResolution?: number
+  intensityScale?: number
+  intensityOffset?: number
 }
 
 export function buildDataset(table: AsciiTable, roles: ColumnRole[], meta: DatasetMetadata): Dataset {
   const column = (role: ColumnRole) => {
     const index = roles.indexOf(role)
-    return index < 0 ? undefined : table.rows.map((row) => row[index] ?? Number.NaN)
+    return index < 0 ? undefined : table.rows.map((row, i) => {
+      const value = row[index]
+      if (value == null || !Number.isFinite(value)) {
+        throw new Error(`Line ${table.lineNumbers[i]}, column ${index + 1} is missing a value for ${columnRoleLabels[role]}.`)
+      }
+      return value
+    })
   }
+  // LoadASCIIForm collapses an effectively constant energy column. Its presence
+  // otherwise selects the energy-scan objective in GetFitType.
+  const energies = column('energy')
+  const constant = energies?.length && energies.every(value => Math.abs(value - energies[0]) <= .001)
+  const energy = constant ? energies[0] : meta.energy
   const theta = column('theta')
-  const k0 = (2 * Math.PI) / wavelengthFromEnergy(meta.energy)
+  const k0 = (2 * Math.PI) / wavelengthFromEnergy(energy)
   const qz = column('qz') ?? theta?.map((t) => 2 * k0 * Math.sin((t * Math.PI) / 180))
   if (!qz) throw new Error('Choose a column for Qz or theta.')
   if (qz.some((v) => !Number.isFinite(v))) throw new Error('Some rows have no value in the Qz/theta column.')
 
   const columns: Dataset['columns'] = { qz }
-  for (const role of ['energy', 'reflectivity', 'reflectivityPlus', 'reflectivityMinus', 'asymmetry', 'electronYield'] as const) {
+  if (energies && !constant) columns.energy = energies
+  for (const role of ['reflectivity', 'reflectivityPlus', 'reflectivityMinus', 'asymmetry', 'electronYield'] as const) {
     const values = column(role)
-    if (values) columns[role] = values.map((v) => (Number.isFinite(v) ? v : 0))
+    if (values) columns[role] = values
   }
   return {
     title: meta.title,
     comment: '',
     sourceFile: meta.sourceFile,
-    energy: meta.energy,
+    energy,
     energyShift: 0,
-    angularResolution: 0,
-    intensityScale: 1,
-    intensityOffset: 0,
+    angularResolution: meta.angularResolution ?? 0,
+    intensityScale: meta.intensityScale ?? 1,
+    intensityOffset: meta.intensityOffset ?? 0,
     qzShift: 0,
     errorWeight: 1,
     polarization: structuredClone(meta.polarization),
@@ -132,6 +156,16 @@ export function diagramSeries(
 }
 
 export function layerTableToText(project: Project): string {
+  if (project.sample.mode === 'element') {
+    // Unit1.cpp exports all profiles and their original indices, ambient first.
+    const blocks = project.sample.elementProfiles.map(element => [
+      '# element\tf1\tf2\tf1m\tf2m',
+      [element.element, element.f1, element.f2, element.f1Mag, element.f2Mag].join('\t'),
+      '# No\td/A\tdensity\tsigma/A',
+      ...element.slabs.map((slab, index) => [index, slab.thickness, slab.density, slab.roughness].join('\t')).reverse(),
+    ].join('\n'))
+    return blocks.length ? blocks.join('\n\n') + '\n' : '# No element profiles\n'
+  }
   const header = ['layer', 'thickness/A', 'db', 'material', 'density', 'delta', 'beta', 'sigma/A', 'deltam', 'betam', 'mag_gamma', 'mag_phi']
   const layers = project.sample.layers
   const rows = layers

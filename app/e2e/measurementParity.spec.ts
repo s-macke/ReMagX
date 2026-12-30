@@ -1,0 +1,138 @@
+import { readFile } from 'node:fs/promises'
+import { test, expect } from './fixtures'
+import { createDefaultProject } from '../src/model/defaults'
+import type { Dataset, Project } from '../src/model/project'
+import type { Page } from '@playwright/test'
+
+function measuredProject() {
+  const p = createDefaultProject()
+  p.experiment.qzScan.useDatasetPoints = true
+  const dataset: Dataset = { title: 'reference', comment: '', sourceFile: '', energy: p.experiment.energy,
+    angularResolution: 0, energyShift: 0, qzShift: 0, intensityScale: 1, intensityOffset: 0,
+    active: true, errorWeight: 1, polarization: structuredClone(p.experiment.polarization),
+    columns: { qz: [.03, .04, .05], reflectivity: [.543124376092184, .34573421543483734, .2004696767262611] } }
+  p.datasets = [dataset]
+  p.activeDatasetIndex = 0
+  return p
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'showOpenFilePicker', { value: undefined }))
+  await page.goto('/')
+})
+
+async function open(page: Page, project: Project, name: string) {
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Open… (Ctrl+O)' }).click()
+  await (await chooser).setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) })
+  await expect(page.locator('.menu-bar__file')).toHaveText(name)
+}
+
+async function diagram(page: Page) {
+  await page.getByRole('button', { name: 'File', exact: true }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('menuitem', { name: 'Save diagram data' }).click()
+  const text = await readFile(await (await download).path(), 'utf8')
+  return text.trim().split('\n\n').map(section => section.split('\n').filter(line => !line.startsWith('#')).map(row => row.split('\t').map(Number)))
+}
+
+test('a failed calculation cannot export another project’s curve, and a valid reload recovers', async ({ page }) => {
+  const project = measuredProject()
+  await open(page, project, 'a.json')
+  await expect(page.getByRole('button', { name: 'Hold', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Hold', exact: true }).click()
+  project.scripts.beforeCalculation = 'error("bad input")'
+  project.datasets[0].columns.qz = [.08, .09, .1]
+  await open(page, project, 'b.json')
+  await expect(page.getByRole('button', { name: 'Error details' })).toBeVisible()
+  await expect(page.locator('.plot-panel canvas')).toHaveCount(0)
+  await page.getByRole('button', { name: 'File', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Save diagram data' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await page.locator('.plot-panel__export summary').click()
+  await expect(page.getByRole('button', { name: 'Copy data to clipboard' })).toBeDisabled()
+  project.scripts.beforeCalculation = ''
+  await open(page, project, 'recovered.json')
+  expect((await diagram(page)).map(series => series.map(row => row[0]))).toEqual([[.08, .09, .1], [.08, .09, .1]])
+  await expect(page.getByRole('button', { name: 'Clear', exact: true })).toBeDisabled()
+})
+
+test('the π analyzer gives zero error for matching original data in Summary, χ² and a fixed fit', async ({ page }) => {
+  const p = measuredProject()
+  p.experiment.polarization.analyzer = 'pi'
+  const d = p.datasets[0]
+  d.polarization.beam1 = { sigma: { re: .707107, im: 0 }, pi: { re: 0, im: .707107 } }
+  d.polarization.beam2 = { sigma: { re: .707107, im: 0 }, pi: { re: 0, im: -.707107 } }
+  p.experiment.polarization = { ...d.polarization, analyzer: 'pi' }
+  d.columns = { qz: [.275, .55], reflectivity: [.0016605920844116927, 1.473068195201321e-11] }
+  p.fit.parameters = [{ target: 'thickness', index: 1, elementIndex: null, lowerBound: 10, upperBound: 10, value: 10, step: 0 }]
+  await open(page, p, 'analyzer.json')
+  await page.getByRole('button', { name: 'Tools' }).click()
+  await page.getByRole('menuitem', { name: 'Summary' }).click()
+  const summary = page.getByRole('dialog', { name: 'Summary' })
+  await summary.getByLabel('Show Error', { exact: true }).check()
+  await expect(summary.locator('.summary-error')).toContainText(/0$/)
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click()
+  await page.getByRole('button', { name: 'Start / Stop' }).click()
+  for (const [command, message] of [['χ²', 'χ² of the current'], ['Start', 'Finished after']]) {
+    await page.getByRole('button', { name: command, exact: true }).click()
+    await expect(page.locator('#section-fit-start-stop')).toContainText(message)
+    await expect(page.locator('.fit-status dd').last()).toHaveText('0')
+  }
+})
+
+test('qz⁴ affects both exported series and selecting a dataset loads its experiment', async ({ page }) => {
+  const p = measuredProject()
+  p.calculation.postProcessing.multiplyByQz4 = true
+  p.datasets.push({ ...p.datasets[0], title: 'Target', energy: 920, angularResolution: .003,
+    polarization: { ...p.datasets[0].polarization, beam1: { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } } },
+    columns: { qz: [.03, .04, .05], reflectivity: [.6581712866018656, .5288093404671507, .3683415956723124] } })
+  await open(page, p, 'measurement.json')
+  const [first, measured] = await diagram(page)
+  expect(first).toEqual(measured)
+  expect(first[0][1]).toBeCloseTo(4.39930744634669e-7, 15)
+  await page.getByRole('tab', { name: 'Sample' }).click()
+  await page.getByRole('button', { name: /^Dataset \(/ }).click()
+  await page.getByRole('radio', { name: /Target/ }).check()
+  const [second, target] = await diagram(page)
+  expect(second).toEqual(target)
+  expect(second).not.toEqual(first)
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click()
+  expect(await diagram(page)).toEqual([first, measured])
+})
+
+test('ASCII preview handles a large scan, identifies missing beam values and routes constant energy as qz', async ({ page }) => {
+  const p = measuredProject()
+  p.datasets = []
+  p.activeDatasetIndex = null
+  p.experiment.qzScan.useDatasetPoints = false
+  p.experiment.resolution.angularFwhm = .003
+  await open(page, p, 'empty.json')
+  const dialog = page.getByRole('dialog', { name: /ASCII File Properties/ })
+  const choose = async (data: string) => {
+    await page.getByRole('button', { name: 'File', exact: true }).click()
+    const input = page.waitForEvent('filechooser')
+    await page.getByRole('menuitem', { name: /Import Datasets/ }).click()
+    await (await input).setFiles({ name: 'scan.dat', mimeType: 'text/plain', buffer: Buffer.from(data) })
+    await expect(dialog).toBeVisible()
+  }
+  await choose('0.01 0.1\n'.repeat(150000))
+  await expect(dialog).toContainText('150000 data rows')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await choose('0.1;1;0.8\n0.15;;0.7\n0.2;0.5;0.4\n')
+  await dialog.locator('select').first().selectOption('semicolon')
+  await dialog.getByLabel('meaning of column 2').selectOption('reflectivityPlus')
+  await dialog.getByLabel('meaning of column 3').selectOption('reflectivityMinus')
+  await dialog.getByRole('button', { name: 'Ok' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Line 2, column 2')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await choose('0.1 1 800\n0.15 0.6 800\n0.2 0.5 800\n0.3 0.2 800\n')
+  await dialog.getByLabel('meaning of column 3').selectOption('energy')
+  await dialog.getByRole('button', { name: 'Ok' }).click()
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click()
+  await page.getByRole('button', { name: 'Start / Stop' }).click()
+  await page.getByRole('button', { name: 'χ²', exact: true }).click()
+  await expect(page.locator('#section-fit-start-stop')).toContainText('χ² of the current')
+  expect(Number(await page.locator('.fit-status dd').last().textContent())).toBeCloseTo(6.4667245187107554, 12)
+})
