@@ -624,6 +624,12 @@ leave A1–A5 open.
   the scan. All 591 app tests, lint/build, the real UI check and all 89
   Chromium tests pass on the final app with the pinned browser.
 
+- [x] **Original comparison record.**
+  The [20 finding checks](docs/review/original-comparison.md) list the
+  verified behavior, upgrade notes and limits of this review. All 20 IDs,
+  18 evidence links and the diff were checked. Application, native and
+  browser results are reused from the unchanged inputs above.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

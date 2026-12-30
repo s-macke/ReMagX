@@ -1821,3 +1821,8 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   assets. The six optional comparisons and strict corpus check reuse their
   previous results because their calculation, loader and WASM inputs did
   not change in this React-only follow-up.
+
+- 2026-12-30 — The [comparison record](../../review/original-comparison.md)
+  connects the 20 findings from 8dd5982 to their reproduction and evidence.
+  It summarizes existing results through d1ba1f4. No additional feature,
+  scope decision or acceptance exception is implied by this record.
