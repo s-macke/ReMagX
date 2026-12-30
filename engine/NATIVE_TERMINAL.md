@@ -172,14 +172,12 @@ retains its compatibility field, but an active setting rejects explicitly before
 curve publication; remove it before calculating. The web UI provides an undoable
 removal action. The native/WASM Fourier kernel and export have been removed.
 
-Polarization correction follows the original terminal's **dataset** metadata,
-not the solver's experiment settings. A generated grid has the original default
-first sigma beam, second pi beam and 10 eV dataset energy. A measured grid uses
-the selected dataset's beams and energy (or its per-point energy column). The
-terminal adds qzShift but does not apply the saved energyShift to that column.
-These conventions can yield surprising corrections; they are preserved rather
-than silently replaced with the web UI's preparation behavior. The actual solver
-still uses the experiment energy and beams.
+For both generated and measured qz grids the 2.6.1 server copies the
+experiment's beams and energy before running BeforeCalculation. The pure-π
+correction uses that snapshot even if Lua changes the solver energy.
+If the measured dataset has a per-point energy column, those values take
+precedence over the scalar energy. The original adaptation adds the saved
+energy shift when its absolute value exceeds 1e-10 eV.
 
 Monochromatic energy broadening above 1e-6 eV evaluates the existing nineteen-point
 quadrature at fixed angles. Optical state and table cursors carry between samples;
@@ -291,7 +289,8 @@ scientific stdout. Scripted fitting is described below; standalone energy-scan c
 The first Ctrl+C requests cooperative Stop; a second Ctrl+C terminates the
 process using default SIGINT handling, including scripts that disable debug hooks.
 This does not impose an automatic wall-clock deadline. The focused gate covers
-54 native/actual-WASM comparisons, three rejection cases and two real SIGINT
+54 native/actual-WASM comparisons, two original-reference π checks with
+a script that doubles the solver energy, three rejection cases and two real SIGINT
 checks (cooperative loop and disabled-hook loop):
 
 ```

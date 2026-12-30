@@ -610,6 +610,13 @@ leave A1–A5 open.
   pass. Native fit and Lua checks, lint, schema and inventory also pass.
   The unchanged web app reuses its 591-test run and production build.
 
+- [x] **13 — Apply the same pre-hook π correction in the native terminal.**
+  Both qz commands now snapshot the experiment energy and beams before
+  the script runs and respect adapted per-point energy columns. The scripted
+  case matched both original reference values. All 33 native tests, 54
+  scripted and 307 terminal comparisons, 82 table rejections, lint and
+  inventory pass. Web tests and production build inputs are unchanged.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

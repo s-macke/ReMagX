@@ -44,7 +44,6 @@ try {
   const { prepareProjectOptics } = await server.ssrLoadModule('/src/model/projectOptics.ts')
   const { createDefaultProject } = await server.ssrLoadModule('/src/model/defaults.ts')
   const { prepareQzCoordinates } = await server.ssrLoadModule('/src/model/parrattRequest.ts')
-  const { postprocessDatasetColumns } = await server.ssrLoadModule('/src/model/datasetPostprocessing.ts')
   const { calculateRealCurve } = await server.ssrLoadModule('/src/model/realCalculation.ts')
   const { parseOpticalTable } = await server.ssrLoadModule('/src/import/tables.ts')
   const { importAllFile } = await server.ssrLoadModule('/src/import/allFile.ts')
@@ -97,16 +96,14 @@ try {
     const qz = project.experiment.qzScan.useDatasetPoints
       ? project.datasets[project.activeDatasetIndex].columns.qz.map(value => value + project.datasets[project.activeDatasetIndex].qzShift)
       : prepareQzCoordinates(project)
-    // Supply the terminal's measured coordinates to the real web preparation.
+    // Keep the terminal's measured coordinates and use the real web path
+    // for the original pre-hook experiment metadata and per-point energies.
     const reference = structuredClone(project)
-    reference.datasets = [{ ...structuredClone(dataset), qzShift: 0, energyShift: 0, columns: { qz } }]
+    const selected = project.experiment.qzScan.useDatasetPoints ? project.datasets[project.activeDatasetIndex] : undefined
+    reference.datasets = [{ ...structuredClone(selected ?? dataset), qzShift: 0,
+      columns: { qz, ...(selected?.columns.energy ? { energy: selected.columns.energy.slice() } : {}) } }]
     reference.activeDatasetIndex = 0
     reference.experiment.qzScan.useDatasetPoints = true
-    const broadened = !dichroic && project.experiment.resolution.energyFwhm > 1e-6
-    if (!broadened) {
-      reference.calculation.postProcessing = { multiplyByQz4: false, divideByCos2ThetaSquared: false, fourierTransform: false }
-      reference.calculation.averaging = 0
-    }
     const resolved = resolveChantlerTables(reference, tables)
     const prepared = reference.calculation.automaticOpticalConstants || reference.sample.mode === 'element'
       ? prepareProjectOptics(reference, resolved, engine) : undefined
@@ -117,26 +114,14 @@ try {
         if (element.scatteringTensor) prepared.opticalState.scatteringTensors[index] = new Float64Array(element.scatteringTensor)
       })
     }
-    const raw = calculateRealCurve(prepared?.project ?? reference, resolved, engine, 'qz', dichroic ? 'dichroic' : 'monochromatic',
+    const expected = calculateRealCurve(prepared?.project ?? reference, resolved, engine, 'qz', dichroic ? 'dichroic' : 'monochromatic',
       prepared?.opticalState)
-    const postProject = structuredClone(project)
-    const selected = project.experiment.qzScan.useDatasetPoints ? project.datasets[project.activeDatasetIndex] : undefined
-    postProject.experiment.energy = selected?.energy ?? 10
-    postProject.experiment.polarization = selected?.polarization ?? {
-      beam1: { sigma: { re: 1, im: 0 }, pi: { re: 0, im: 0 } },
-      beam2: { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } }, analyzer: 'none',
-    }
-    const expected = broadened ? { qz: raw.qz, reflectivity: raw.reflectivityPlus } : postprocessDatasetColumns(postProject, {
-      qz, energy: selected?.columns.energy,
-      ...(dichroic ? { reflectivityPlus: raw.reflectivityPlus, reflectivityMinus: raw.reflectivityMinus }
-        : { reflectivity: raw.reflectivityPlus }),
-    }, dichroic)
     const rows = actual.stdout.trim().split('\n').map(line => line.split(/\s+/).map(Number))
     assert.equal(rows.length, expected.qz.length)
     rows.forEach((row, index) => {
       assert.equal(row.length, dichroic ? 3 : 2)
       assert.equal(row[0], expected.qz[index], 'Coordinate round trip differs')
-      const wanted = dichroic ? [expected.reflectivityPlus[index], expected.reflectivityMinus[index]] : [expected.reflectivity[index]]
+      const wanted = dichroic ? [expected.reflectivityPlus[index], expected.reflectivityMinus[index]] : [expected.reflectivityPlus[index]]
       row.slice(1).forEach((value, column) => {
         assert.ok(Number.isFinite(value))
         assert.ok(Math.abs(value - wanted[column]) <= 1e-15 + 1e-10 * Math.abs(wanted[column]),
@@ -187,8 +172,9 @@ try {
       for (const withEnergyColumn of [false, true]) {
         const corrected = structuredClone(measured)
         corrected.datasets[0].energy = 700
-        corrected.datasets[0].energyShift = 200 // Original terminal does not adapt eng.
-        corrected.datasets[0].polarization.beam1 = { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } }
+        corrected.datasets[0].energyShift = 200
+        corrected.experiment.polarization = structuredClone(generatedCorrection.experiment.polarization)
+        corrected.datasets[0].polarization.beam1 = { sigma: { re: 1, im: 0 }, pi: { re: 0, im: 0 } }
         corrected.datasets[0].polarization.beam2 = { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } }
         if (withEnergyColumn) corrected.datasets[0].columns.energy = [500, 600, 700, 800, 900]
         corrected.calculation.postProcessing.divideByCos2ThetaSquared = true

@@ -164,28 +164,33 @@ static ProjectCurve calculate_inner(const ProjectDocument& original, bool dichro
     require(std::isfinite(average_width) && average_width >= 0 && std::floor(average_width) == average_width && average_width <= 2147483647.0, "Moving-average half-width exceeds the supported range.");
 
     ProjectCurve result;
-    // Original terminal creates a default CDataSet or copies the selected one.
-    // Its postprocessing metadata are independent of the solver's state beams.
+    // Broadening uses fresh datasets for its individual samples. For an
+    // ordinary qz scan the 2.6.1 server captures experiment metadata before
+    // BeforeCalculation, even when the coordinates come from a dataset.
     RemagxBeam correction_first{1, 0, 0, 0}, correction_second{0, 0, 1, 0};
     double correction_energy = 10;
     std::vector<double> correction_energies;
     result.qz = coordinates ? *coordinates : terminal_coordinates(project);
     finite_column(result.qz);
-    if (context == CalculationContext::fit_dataset) {
+    if (!coordinates || context == CalculationContext::fit_dataset) {
         correction_first = beam(project, "/experiment/polarization/beam1");
         correction_second = beam(project, "/experiment/polarization/beam2");
         correction_energy = project.number("/experiment/energy");
-    } else if (!coordinates && project.boolean("/experiment/qzScan/useDatasetPoints")) {
+    }
+    if (!coordinates && project.boolean("/experiment/qzScan/useDatasetPoints")) {
         const auto selected = static_cast<size_t>(project.number("/activeDatasetIndex"));
         const std::string dataset = "/datasets/" + std::to_string(selected);
         const size_t count = result.qz.size();
-        correction_first = beam(project, dataset + "/polarization/beam1");
-        correction_second = beam(project, dataset + "/polarization/beam2");
-        correction_energy = project.number(dataset + "/energy");
         if (project.contains(dataset + "/columns/energy")) {
+            // CDataSet::Adapt shifts per-point energies before the scalar
+            // experiment energy is assigned. Per-point values take priority.
+            const double shift = project.number(dataset + "/energyShift");
             correction_energies.reserve(count);
-            for (size_t index = 0; index < count; ++index)
-                correction_energies.push_back(project.number(dataset + "/columns/energy/" + std::to_string(index)));
+            for (size_t index = 0; index < count; ++index) {
+                const double value = project.number(dataset + "/columns/energy/" + std::to_string(index));
+                correction_energies.push_back(std::abs(shift) > 1e-10 ? value + shift : value);
+            }
+            finite_column(correction_energies);
         }
     }
     double energy = coordinates ? sample_energy : project.number("/experiment/energy");

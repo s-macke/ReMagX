@@ -131,6 +131,29 @@ try {
     } finally {session.close()}
     count++
   }
+  // 2.6.1 copies polarization and scalar energy before the hook. The
+  // original 2.6 double adapter supplies these corrected first-beam values.
+  const pi = importAllFile(await readFile(resolve(root, 'app/test/fixtures/default.all'), 'utf8'), 'default.all').project
+  pi.experiment.qzScan = { ...pi.experiment.qzScan, qzMin: 0, qzMax: .55, points: 2, useDatasetPoints: false }
+  pi.experiment.polarization.beam1 = { sigma: { re: 0, im: 0 }, pi: { re: 1, im: 0 } }
+  pi.calculation.postProcessing.divideByCos2ThetaSquared = true
+  pi.scripts.enabled = true
+  pi.scripts.beforeCalculation = 'energy = energy * 2'
+  const original = [[.275, .024800754833601415], [.55, .00077890719632954996]]
+  const input = JSON.stringify(pi)
+  await writeFile(filename, input)
+  for (const command of ['-refl', '-dicrefl']) {
+    const result = spawnSync(executable, [command, filename], { cwd: directory, encoding: 'utf8', timeout: 10000 })
+    assert.equal(result.status, 0, result.stderr)
+    const rows = result.stdout.trim().split('\n').map(line => line.split(/\s+/).map(Number))
+    assert.equal(rows.length, original.length)
+    rows.forEach(([qz, plus], index) => {
+      const [coordinate, expected] = original[index]
+      assert.equal(qz, coordinate)
+      assert.ok(Math.abs(plus - expected) <= 1e-15 + 1e-10 * Math.abs(expected), command + ' used the wrong π correction')
+    })
+    assert.equal(await readFile(filename, 'utf8'), input)
+  }
   for (const edit of [project=>{project.scripts.beforeCalculation="error('public script failure')"},
     project=>{project.scripts.beforeCalculation="element.new(999)"},project=>{project.experiment.resolution.energyFwhm=1;project.calculation.postProcessing.fourierTransform=true}]) {
     const project=structuredClone(base); edit(project); await writeFile(filename,JSON.stringify(project))
@@ -166,5 +189,5 @@ try {
       })
     })
   }
-  console.log(`Scripted native terminal qz: ${count} actual-WASM comparisons three rejection cases and two real SIGINT checks passed.`)
+  console.log(`Scripted terminal qz passed ${count} WASM comparisons, two original π checks, three rejections and two SIGINT checks.`)
 } finally {await server.close(); await rm(directory,{recursive:true,force:true})}

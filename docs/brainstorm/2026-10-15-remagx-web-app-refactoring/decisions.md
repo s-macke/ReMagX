@@ -1792,3 +1792,18 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   checks also passed 204 curve/error comparisons, 52 serial datasets, 48
   seven-candidate sequences, 15 tensor cases, 259 fit-space and 186 parameter
   cases, the fit capability gate, 110 dataset and 75 Lua parity cases.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, finding 13 in D-35.
+  Correction to the 2026-10-24 terminal postprocessing note. The older
+  terminal's dataset defaults do not describe the working 2.6.1 server.
+  Its ButtonReflectivity and ButtonDicReflectivity both assign the experiment
+  polarization and scalar energy after Adapt and before invoking the solver.
+  When present, adapted per-point energies win in PostModifications. Keep
+  the special fresh datasets used inside energy broadening. This changes
+  neither measured qz shifting nor fit dataset preparation. Legacy .all
+  does not store the divide option. With the option enabled in imported
+  JSON, both commands previously returned uncorrected 4.873605309266975e-7
+  at qz 0.55 after Lua doubled the energy. Both now match the original
+  double simulation with division enabled at qz 0.275 and 0.55, including
+  R = 0.00077890719632954996 at 0.55. The unchanged D-23 terminal check
+  now calls the web's real postprocessing directly.
