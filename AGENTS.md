@@ -617,6 +617,13 @@ leave A1–A5 open.
   scripted and 307 terminal comparisons, 82 table rejections, lint and
   inventory pass. Web tests and production build inputs are unchanged.
 
+- [x] **03, 16 — Resume unchanged scans without repeating a failed fit’s Lua output.**
+  A fit preview temporarily hides the current scan. On an unsuccessful
+  fit with unchanged inputs, restore the settled result or error without
+  calling the hook again. Edits and explicit recalculation still refresh
+  the scan. All 591 app tests, lint/build, the real UI check and all 89
+  Chromium tests pass on the final app with the pinned browser.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

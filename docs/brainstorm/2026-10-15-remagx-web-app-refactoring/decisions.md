@@ -1807,3 +1807,17 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   double simulation with division enabled at qz 0.275 and 0.55, including
   R = 0.00077890719632954996 at 0.55. The unchanged D-23 terminal check
   now calls the web's real postprocessing directly.
+
+- 2026-12-30 — Integration follow-up to 03 and 16 on 8dd5982.
+  The real UI gate reported two Lua messages for a failed fit. The worker
+  trace showed a fit followed by a second, unsolicited asymmetry request.
+  Pause state no longer changes the identity of the project's scan. The
+  existing one-message assertion passes, with a new check that the only
+  request is the fit. Changing inputs or explicitly requesting another
+  calculation still invalidates the old result. On a 10,000-point, 102-layer
+  case in Chromium 156.0.8078.4, Stop took 133 ms and the blocked-fit fallback
+  took 257 ms. These timings describe a single run. The complete 89-case
+  Chromium suite passed with the rebuilt app and pinned Emscripten 6.0.12
+  assets. The six optional comparisons and strict corpus check reuse their
+  previous results because their calculation, loader and WASM inputs did
+  not change in this React-only follow-up.

@@ -25,8 +25,11 @@ export function useCalculation(project: Project, request: CalculationRequest, pa
   // slider edits only, keep painting the previous coherent frame until replaced.
   const view = useMemo(() => ({ scanKind, displayMode, plotView, illustrateSegmentation, layerIndex, elementIndex, tables }),
     [scanKind, displayMode, plotView, illustrateSegmentation, layerIndex, elementIndex, tables])
-  const input = useMemo(() => ({ project, view, revision, paused }), [project, view, revision, paused])
+  // Temporarily showing a worker fit preview does not change the calculation.
+  // On failure restore the previous result or error without rerunning its Lua.
+  const input = useMemo(() => ({ project, view, revision }), [project, view, revision])
   const [state, setState] = useState<CalculationState & { input: typeof input }>({ input, curve: null, error: null, busy: true, stopped: false })
+  const settled = state.input === input && !state.busy
   const recalculate = useCallback(() => setRevision((value) => value + 1), [])
   const stop = useCallback(() => {
     if (debounceTimer.current !== null) clearTimeout(debounceTimer.current)
@@ -38,7 +41,7 @@ export function useCalculation(project: Project, request: CalculationRequest, pa
 
   useEffect(() => {
     const id = ++requestId.current
-    if (input.paused) return
+    if (paused || settled) return
     let active = true
     const timer = setTimeout(() => {
       debounceTimer.current = null
@@ -67,7 +70,7 @@ export function useCalculation(project: Project, request: CalculationRequest, pa
       debounceTimer.current = null
       active = false
     }
-  }, [input, live, onScriptMessages])
+  }, [input, live, onScriptMessages, paused, settled])
 
   const current = !paused && state.input === input
   const keepFrame = !paused && live && state.input.view === view

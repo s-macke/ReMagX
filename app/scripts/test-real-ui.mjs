@@ -211,10 +211,13 @@ try {
   await page.waitForFunction(() => document.querySelector('.debug-log')?.textContent.includes('before-script-error'))
   await page.waitForFunction(() => document.querySelector('.mode-panel__stop')?.disabled)
   const beforeFitError = await page.locator('.debug-log').evaluate(node => node.textContent.split('before-script-error').length)
+  const beforeFailedRequests = await page.evaluate(() => window.requests.length)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('.debug-log')?.textContent.includes('Fit error:'))
   await page.waitForFunction(() => document.querySelector('.mode-panel__stop')?.disabled)
   assert.equal(await page.locator('.debug-log').evaluate(node => node.textContent.split('before-script-error').length), beforeFitError + 1)
+  assert.deepEqual(await page.evaluate(start => window.requests.slice(start), beforeFailedRequests), ['fit'],
+    'A failed fit must not rerun an unchanged scan or its Lua hook')
   // The energy button requires primary tables even in manual mode. Its strict
   // gate runs before Lua; the qz redraw can still execute the same script.
   scripted.experiment.qzScan.useDatasetPoints = true
