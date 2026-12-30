@@ -130,6 +130,8 @@ for (const kind of ['fit', 'reflectivity', 'chi2']) {
     expect(await page.evaluate(() => window.terminations)).toBe(1)
     await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
     if (kind === 'fit') {
+      await expect(page.locator('.fit-status dd').last()).toHaveText('–')
+      await expect(page.getByRole('textbox', { name: 'start value', exact: true }).first()).toHaveValue('46')
       const lower = page.getByRole('textbox', { name: 'lower bound', exact: true })
       const upper = page.getByRole('textbox', { name: 'upper bound', exact: true })
       await expect(lower).toHaveCount(3)

@@ -17,7 +17,10 @@ function measuredProject() {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(window, 'showOpenFilePicker', { value: undefined }))
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showOpenFilePicker', { value: undefined })
+    Object.defineProperty(window, 'showSaveFilePicker', { value: undefined })
+  })
   await page.goto('/')
 })
 
@@ -232,6 +235,53 @@ test('adding resolution at zero and checking intensity scaling create correctly 
   await expect(table.getByLabel('upper bound')).toHaveValue('10')
   expect(await run()).toBeLessThan(1e-25)
   expect(Number(await table.getByLabel('start value').inputValue())).toBeCloseTo(2, 12)
+})
+
+test('Stop saves the best evaluated real fit and χ² is reproducible with those values', async ({ page }) => {
+  const project = createDefaultProject()
+  project.experiment.qzScan = { ...project.experiment.qzScan, qzMin: .02, qzMax: .4, points: 6000 }
+  const layer = project.sample.layers[1]
+  layer.thickness = 12
+  await open(page, project, 'truth.json')
+  const [curve] = await diagram(page)
+  expect(curve).toHaveLength(6000)
+  const measurement = measuredProject().datasets[0]
+  measurement.columns = { qz: curve.map(row => row[0]), reflectivity: curve.map(row => row[1]) }
+  project.datasets = [measurement]
+  project.activeDatasetIndex = 0
+  layer.thickness = 10
+  const common = { index: 1, elementIndex: null }
+  project.fit.parameters = [
+    { ...common, target: 'thickness', value: 10, step: 1, lowerBound: 6, upperBound: 20 },
+    { ...common, target: 'roughness', value: 5, step: 1, lowerBound: 0, upperBound: 12 },
+    { ...common, target: 'delta', value: layer.delta, step: .0001, lowerBound: -.01, upperBound: .01 },
+  ]
+  await open(page, project, 'slow.json')
+  await page.getByRole('tab', { name: 'Fit', exact: true }).click()
+  await page.getByRole('button', { name: 'Start / Stop' }).click()
+  const panel = page.locator('#section-fit-start-stop')
+  const score = () => panel.locator('.fit-status dd').last().textContent()
+  const evaluate = async () => {
+    await panel.getByRole('button', { name: 'χ²', exact: true }).click()
+    await expect(panel).toContainText('χ² of the current')
+    return Number(await score())
+  }
+  const initial = await evaluate()
+  await panel.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.waitForFunction(() => Number(document.querySelector('.fit-status dd')?.textContent) >= 3)
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(panel).toContainText('Stopped after')
+  const best = Number(await score())
+  expect(best).toBeLessThan(initial)
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save (Ctrl+S)' }).click()
+  const saved: Project = JSON.parse(await readFile(await (await download).path(), 'utf8'))
+  const fitted = saved.sample.layers[1]
+  const values = saved.fit.parameters.map(row => row.value)
+  expect(values).not.toEqual(project.fit.parameters.map(row => row.value))
+  expect(values).toEqual([fitted.thickness, fitted.roughness, fitted.delta])
+  await open(page, saved, 'stopped.json')
+  expect(await evaluate()).toBe(best)
 })
 
 test('the original fixed resolution settings are read-only and the two widths and angular fast mode remain editable', async ({ page }) => {

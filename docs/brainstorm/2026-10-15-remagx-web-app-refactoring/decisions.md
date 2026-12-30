@@ -1750,3 +1750,26 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   reject ambiguous lookups. The Chromium case checked replacement and reload.
   A 60-second synthetic diagnostic test timed out under load, then passed in
   isolation and in the full one-worker run at the original timeout.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, finding 16.
+  A worker running a synchronous optimizer cannot receive stopFit. The new
+  private WASM step interface pauses one search between initial vertices and
+  iterations. Callbacks, Q state, evaluation budgets and the annealing RNG
+  stay with the search. Only the worker fit entry point uses it. Requests
+  sharing the WASM instance wait in order and Stop bypasses this queue.
+  Normal Stop returns the best evaluated result and physical values. The
+  250 ms worker fallback still protects the project during a blocking call,
+  and now discards the progress score. Actual Chromium checks cover both
+  paths, including save, reopen, exact score reproduction and recovery.
+  Interactive and synchronous traces agree for ordinary and annealed fits.
+  The public core checks passed, including 14,884 worker comparisons. Both
+  optional original Parratt checks passed separately, including 1,440 qz
+  comparisons. No tolerances, solver equations or optimizer policy changed.
+  The private Chromium comparison on IDs 4, 5 and 14 met D-28 on all three
+  distinct inputs with their saved seeds, the explicit original lookup and
+  the established 300-second observation limit. It does not resolve other
+  fit cases, annealing quality or acceptance of the production lookup.
+  The six additional local original-source and WASM checks passed. Loaded
+  state matched across 99 private inputs plus six synthetic projects (178,236
+  tensor components). Segmentation matched on 48 stacks (31,534 values).
+  The separate strict import check passed for all 99 private projects.

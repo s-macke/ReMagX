@@ -24,7 +24,7 @@ class Search {
 public:
     size_t dimension;
     bool adaptive;
-    const RemagxSimplexOptions& options;
+    const RemagxSimplexOptions options;
     RemagxObjective objective;
     RemagxShouldStop should_stop;
     RemagxFitProgress progress;
@@ -112,13 +112,21 @@ public:
         }
         return true;
     }
-    int run() {
+    // Private worker checkpoint. Never returned by a synchronous public API.
+    static constexpr int pending = -1;
+    int run(bool single_step) {
         const double count = static_cast<double>(dimension);
         const double expansion = adaptive && dimension >= 2 ? 1.0 + 2.0 / count : 2.0;
         const double contraction = adaptive && dimension >= 2 ? 0.75 - 0.5 / count : 0.5;
         const double shrink_factor = adaptive && dimension >= 2 ? 1.0 - 1.0 / count : 0.5;
-        for (auto& vertex : vertices) evaluate(vertex);
-        notify();
+        if (summary.evaluations < vertices.size()) {
+            while (summary.evaluations < vertices.size()) {
+                evaluate(vertices[summary.evaluations]);
+                if (single_step && summary.evaluations < vertices.size()) return pending;
+            }
+            notify();
+            if (single_step) return pending;
+        }
         for (;;) {
             check_stop();
             for (auto& vertex : vertices) vertex.score = thermal_score(vertex.value, true);
@@ -134,6 +142,7 @@ public:
                 vertices = std::move(initial_refinement_vertices);
                 initial_refinement_vertices.clear();
                 for (auto& vertex : vertices) evaluate(vertex);
+                if (single_step) return pending;
                 continue;
             }
             if (summary.iterations == options.max_iterations) return REMAGX_FIT_ITERATION_LIMIT;
@@ -191,6 +200,7 @@ public:
             if (!std::isfinite(temperature)) throw Failure{};
             if (previous_temperature > 0.0 && temperature == 0.0 &&
                 summary.iterations < options.max_iterations) start_cold_refinement(best.parameters);
+            if (single_step) return pending;
         }
     }
 };
@@ -199,7 +209,8 @@ public:
 static int run_optimizer(const double* initial, size_t dimension,
     const RemagxSimplexOptions* options, RemagxObjective objective, RemagxShouldStop should_stop,
     RemagxFitProgress progress, void* context, double* output, RemagxFitSummary* summary,
-    const RemagxAnnealingOptions* annealing, RemagxSimplexReference reference = nullptr, bool adaptive = false) {
+    const RemagxAnnealingOptions* annealing, RemagxSimplexReference reference = nullptr, bool adaptive = false,
+    Search** continuation = nullptr) {
     if (!initial || !dimension || !options || !objective || !output || !summary ||
         !options->max_iterations || !std::isfinite(options->parameter_tolerance) ||
         !std::isfinite(options->objective_tolerance) || options->parameter_tolerance < 0.0 ||
@@ -208,19 +219,54 @@ static int run_optimizer(const double* initial, size_t dimension,
     if (dimension == maximum || dimension > maximum / sizeof(double) / (dimension + 1))
         return REMAGX_ALLOCATION_ERROR;
     if (options->max_evaluations < dimension + 1) return REMAGX_INVALID_ARGUMENT;
-    for (size_t index = 0; index < dimension * (dimension + 1); ++index)
-        if (!std::isfinite(initial[index])) return REMAGX_INVALID_ARGUMENT;
+    if (!continuation || !*continuation) {
+        for (size_t index = 0; index < dimension * (dimension + 1); ++index)
+            if (!std::isfinite(initial[index])) return REMAGX_INVALID_ARGUMENT;
+    }
     try {
-        Search search(initial, dimension, *options, objective, should_stop, progress, context, annealing, reference, adaptive);
-        try { search.summary.termination = search.run(); }
-        catch (const Halt& halt) { search.summary.termination = halt.reason; }
-        if (search.summary.has_best) std::copy(search.best.parameters.begin(), search.best.parameters.end(), output);
-        *summary = search.summary;
+        const auto advance = [&](Search& search) {
+            try { search.summary.termination = search.run(continuation != nullptr); }
+            catch (const Halt& halt) { search.summary.termination = halt.reason; }
+            if (search.summary.termination != Search::pending && search.summary.has_best)
+                std::copy(search.best.parameters.begin(), search.best.parameters.end(), output);
+            *summary = search.summary;
+        };
+        if (continuation) {
+            if (!*continuation)
+                *continuation = new Search(initial, dimension, *options, objective, should_stop, progress, context,
+                                           annealing, reference, adaptive);
+            advance(**continuation);
+        } else {
+            Search search(initial, dimension, *options, objective, should_stop, progress, context, annealing, reference, adaptive);
+            advance(search);
+        }
         return REMAGX_SUCCESS;
     } catch (const Failure&) { return REMAGX_NUMERICAL_ERROR; }
       catch (const std::bad_alloc&) { return REMAGX_ALLOCATION_ERROR; }
       catch (const std::length_error&) { return REMAGX_ALLOCATION_ERROR; }
 }
+
+#ifdef __EMSCRIPTEN__
+// Only the interactive browser fit uses this private pair. The JS bridge owns
+// one initially null slot and keeps all callbacks and buffers alive until
+// destruction. The search, including annealing RNG and Q state, never restarts.
+extern "C" int remagx_optimizer_advance(Search** slot, const double* initial, size_t dimension,
+    const RemagxSimplexOptions* options, const RemagxAnnealingOptions* annealing,
+    RemagxObjective objective, RemagxShouldStop stop, RemagxFitProgress progress,
+    RemagxSimplexReference reference, double* output, RemagxFitSummary* summary) {
+    if (!slot || (annealing && (reference || !std::isfinite(annealing->temperature) ||
+        annealing->temperature < 0.0 || !std::isfinite(annealing->temperature_step)))) return REMAGX_INVALID_ARGUMENT;
+    return run_optimizer(initial, dimension, options, objective, stop, progress, nullptr, output, summary,
+                         annealing, reference, !annealing, slot);
+}
+
+extern "C" void remagx_optimizer_destroy(Search** slot) {
+    if (slot) {
+        delete *slot;
+        *slot = nullptr;
+    }
+}
+#endif
 
 extern "C" int remagx_nelder_mead(const double* initial, size_t dimension,
     const RemagxSimplexOptions* options, RemagxObjective objective, RemagxShouldStop should_stop,

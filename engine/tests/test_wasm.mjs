@@ -13,7 +13,7 @@ import { checkElementOptics } from './element_optics_checks.mjs'
 import { checkScattering } from './scattering_checks.mjs'
 import { calculateFitError } from '../wasm/fit_error.mjs'
 import { checkFitErrors } from './fit_error_checks.mjs'
-import { minimizeSimplex, minimizeAnnealing, minimizeAdaptiveSimplex } from '../wasm/optimizer.mjs'
+import { minimizeSimplex, minimizeAnnealing, minimizeAdaptiveSimplex, minimizeInteractive } from '../wasm/optimizer.mjs'
 import { checkOptimizer } from './optimizer_checks.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -32,6 +32,37 @@ assert.equal(fitErrorValues, 12480)
 console.log(`WASM/native dataset fit errors: ${fitErrorValues} means/residuals, validation, growth and cleanup passed.`)
 const optimizerResult = checkOptimizer(module, minimizeSimplex, input.optimizer, calculateParratt, calculateFitError, minimizeAnnealing, minimizeAdaptiveSimplex)
 console.log(`WASM/native optimizer: ${optimizerResult.cases} cases, callbacks, Stop, memory growth and cleanup passed.`)
+// A worker may yield only at a resumable state. Compare every callback and
+// candidate, including the annealing transition and ordinary Q references.
+const interactiveCase = (log, annealing) => ({
+  simplex: [[0, 0], [1, 0], [0, 1]],
+  objective: point => { log.push(['evaluate', ...point]); return (point[0] - 3) ** 2 + (point[1] + 4) ** 2 },
+  onProgress: event => log.push(['progress', event.iterations, event.evaluations, event.value, ...event.parameters]),
+  ...(annealing ? { annealing } : { onReference: event => log.push([event.phase, ...event.parameters]) }),
+})
+for (const annealing of [undefined, { temperature: 1, temperatureStep: -.05, seed: 912 }]) {
+  const original = [], resumed = []
+  const expected = annealing ? minimizeAnnealing(module, { ...interactiveCase(original, annealing), ...annealing })
+    : minimizeAdaptiveSimplex(module, interactiveCase(original))
+  const actual = await minimizeInteractive(module, interactiveCase(resumed, annealing))
+  assert.deepEqual(actual, expected)
+  assert.deepEqual(resumed, original)
+  const stopped = await minimizeInteractive(module, { ...interactiveCase([], annealing), shouldStop: () => true })
+  assert.equal(stopped.termination, 'stopped')
+  assert.equal(stopped.parameters, null)
+  let stop = false, calls = 0
+  const partial = await minimizeInteractive(module, { ...interactiveCase([], annealing), shouldStop: () => stop,
+    onProgress: progress => { if (progress.iterations === 3) stop = true },
+    objective: point => { calls++; return point[0] ** 2 + point[1] ** 2 } })
+  assert.equal(partial.termination, 'stopped')
+  assert.equal(partial.iterations, 3)
+  assert.equal(partial.evaluations, calls)
+  assert.equal(partial.value, 0)
+  await assert.rejects(minimizeInteractive(module, { ...interactiveCase([], annealing),
+    objective: () => { throw new Error('test callback failure') } }), /test callback failure/)
+  assert.deepEqual(await minimizeInteractive(module, interactiveCase([], annealing)), expected)
+}
+console.log('Interactive WASM Simplex and annealing match synchronous traces and recover after Stop and callback errors.')
 const cases = [...input.angular, ...input.qz.map(prepared => ({ ...prepared, kind: 'qz' }))]
 const calculate = prepared => prepared.kind === 'qz' ? calculateParrattQz(module, prepared) : calculateParratt(module, prepared)
 let count = 0, maxLogError = 0, zeros = 0, nonpositiveMismatches = 0

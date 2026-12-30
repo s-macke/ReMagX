@@ -16,21 +16,20 @@ import type { LuaSession } from './lua/runtime'
 import { realTensor } from '../model/realTensor'
 import { realLayerSpectrum, realScatteringFactors } from '../model/realSpectrum'
 import { realDatabaseValues } from '../model/realDatabaseValues'
-import { runRealFit, type RealMinimizer } from '../model/realFit'
+import { runRealFit, type RealMinimizer, type InteractiveMinimizer } from '../model/realFit'
 import { calculateRealCurve, type RealCalculationEngine } from '../model/realCalculation'
 import { evaluateProjectDatasetErrorAsync, prepareStandaloneDatasetError, type FitErrorCalculator } from '../model/projectDatasetError'
 import type { WorkerRequest, WorkerResponse } from './protocol'
 export type { RealQzCalculator } from '../model/realCalculation'
 export interface RealEngine extends RealCalculationEngine {
-  fitError: FitErrorCalculator; minimize?: RealMinimizer
+  fitError: FitErrorCalculator; minimize?: RealMinimizer; minimizeInteractive?: InteractiveMinimizer
   createLookupSession?: () => { lookup: RealCalculationEngine['lookup']; dispose(): void }
 }
 
 // Uses the existing worker protocol. Unported operations never fall back to the mock.
 export function createRealRequestHandler(send: (response: WorkerResponse) => void, load: () => Promise<RealEngine>, createLuaSession?: () => Promise<LuaSession>) {
   let calculator: Promise<RealEngine> | null = null
-  return async (message: WorkerRequest): Promise<void> => {
-    if (message.kind === 'stopFit') return // Standalone Stop terminates this worker through WorkerComputeService.
+  const execute = async (message: Exclude<WorkerRequest, { kind: 'stopFit' }>, shouldStop: () => boolean): Promise<void> => {
     let lookupSession: ReturnType<NonNullable<RealEngine['createLookupSession']>> | undefined
     try {
       if (message.kind === 'lineFit') {
@@ -127,15 +126,16 @@ export function createRealRequestHandler(send: (response: WorkerResponse) => voi
         return
       }
       if (message.kind === 'fit') {
-        if (!engine.minimize) throw new Error('The real optimizer is unavailable.')
+        const minimize = engine.minimizeInteractive ?? engine.minimize
+        if (!minimize) throw new Error('The real optimizer is unavailable.')
         const prepared = prepareStandaloneFit(message.project, tables, engine)
         const hasScript = message.project.scripts.enabled && message.project.scripts.beforeCalculation.trim()
         const session = hasScript && createLuaSession ? await createLuaSession() : undefined
         try {
           const scriptMessages: string[] = []
           const hook = session ? createBeforeCalculation(session, engine, tables, text => { scriptMessages.push(text); send({ id: message.id, type: 'scriptMessages', lines: [text] }) }) : undefined
-          const result = runRealFit(prepared.project, tables, engine, engine.minimize,
-            progress => send({ id: message.id, type: 'fitProgress', progress }), undefined, hook, prepared.opticalState)
+          const result = await runRealFit(prepared.project, tables, engine, minimize,
+            progress => send({ id: message.id, type: 'fitProgress', progress }), shouldStop, hook, prepared.opticalState)
           send({ id: message.id, type: 'result', result: { ...result, ...(session ? { scriptMessages } : {}) } })
         } finally { session?.close() }
         return
@@ -182,5 +182,24 @@ export function createRealRequestHandler(send: (response: WorkerResponse) => voi
     } catch (error) {
       send({ id: message.id, type: 'error', message: calculationErrorMessage(error) })
     } finally { lookupSession?.dispose() }
+  }
+
+  // Only one request may use the worker's WASM instance while a fit is
+  // suspended. Stop bypasses the queue and also cancels already queued work.
+  let queue = Promise.resolve()
+  let generation = 0
+  return (message: WorkerRequest): Promise<void> => {
+    if (message.kind === 'stopFit') {
+      generation++
+      return Promise.resolve()
+    }
+    const request = generation
+    const stopped = () => request !== generation
+    const result = queue.then(() => {
+      if (stopped()) send({ id: message.id, type: 'error', message: 'Stopped.' })
+      else return execute(message, stopped)
+    })
+    queue = result.catch(() => {})
+    return result
   }
 }

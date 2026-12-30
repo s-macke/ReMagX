@@ -592,6 +592,15 @@ leave A1–A5 open.
   before lookup. Both parsers matched CTable on 3,779 generated sets. 590 app
   tests, lint/build, four Chromium checks and all 33 native tests pass.
 
+- [x] **16 — Keep stopped fit scores and parameters together.**
+  Interactive Simplex and annealing yield between WASM steps and keep the
+  best evaluated project on Stop. A blocked worker still leaves inputs
+  unchanged and clears progress χ². On a 6,000-point fit, the saved values
+  reproduced the stopped χ² after reload. 591 app tests, lint/build, 15
+  Chromium checks, full worker comparisons, all 33 native tests and native
+  versus WASM checks pass. Three maintained original Simplex comparisons
+  pass at D-28 with the original lookup and saved seeds.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

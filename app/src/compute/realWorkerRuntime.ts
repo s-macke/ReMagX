@@ -46,6 +46,7 @@ export function startRealWorker(errorSamples?: readonly number[] | 'standard', a
       minimize: request => request.annealing
         ? optimizerAdapter.minimizeAnnealing(instance, { ...request, ...request.annealing })
         : optimizerAdapter.minimizeAdaptiveSimplex(instance, request),
+      minimizeInteractive: request => optimizerAdapter.minimizeInteractive(instance, request),
       fitError: request => fitErrorAdapter.calculateFitError(instance, request),
       scatteringTensor: request => adapter.calculateScatteringTensor(instance, request),
       dielectricTensor: request => adapter.calculateDielectricTensor(instance, request),

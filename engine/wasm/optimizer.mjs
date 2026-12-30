@@ -1,13 +1,12 @@
-// Synchronous prepared-simplex optimizer. Invoke in a worker, never on the UI thread.
-// A running call cannot process worker messages; service Stop still needs its
-// termination fallback unless a synchronously readable stop flag is supplied.
+// Worker-only prepared-simplex optimizer. The interactive path yields between
+// WASM steps so a worker can service Stop without shared memory or a restart.
 // Objective/progress receive owned copies. Callbacks may call other core APIs or
 // grow memory; no heap views survive a callback. Project objectives/bounds are separate.
-function minimize(module, {
+function* optimizerSteps(module, {
   simplex, objective, shouldStop = () => false, onProgress = () => {}, onReference,
   maxEvaluations = 10000, maxIterations = 5000,
   parameterTolerance = 1e-9, objectiveTolerance = 1e-14,
-}, annealing, adaptive = false) {
+}, annealing, adaptive = false, interactive = false) {
   const dimension = simplex?.[0]?.length
   const unsigned = value => Number.isInteger(value) && value > 0 && value <= 0xffffffff
   if (!Array.isArray(simplex) || !unsigned(dimension) || simplex.length !== dimension + 1 ||
@@ -81,12 +80,31 @@ function minimize(module, {
         return 0
       } catch (error) { rememberError(error); return 1 }
     }, 'iiiiiii') : 0
-    const invoke = annealing ? module._remagx_simplex_annealing : module._remagx_nelder_mead
-    const status = adaptive
-      ? module._remagx_nelder_mead_adaptive(initial, dimension, options, evaluate, stop, progress, reference, 0, best, summary)
-      : reference
-      ? module._remagx_nelder_mead_with_reference(initial, dimension, options, evaluate, stop, progress, reference, 0, best, summary)
-      : invoke(initial, dimension, options, evaluate, stop, progress, 0, best, summary)
+    let status
+    if (interactive) {
+      const slot = allocate(4)
+      new DataView(module.HEAPF64.buffer, slot, 4).setUint32(0, 0, true)
+      try {
+        let deadline = performance.now() + 16
+        for (;;) {
+          status = module._remagx_optimizer_advance(slot, initial, dimension, options, annealing ? options : 0,
+            evaluate, stop, progress, reference, best, summary)
+          // The private pending code is never exposed in a completed summary.
+          if (callbackFailed || status !== 0 || new DataView(module.HEAPF64.buffer, summary, 4).getInt32(0, true) !== -1) break
+          if (performance.now() >= deadline) {
+            yield
+            deadline = performance.now() + 16
+          }
+        }
+      } finally { module._remagx_optimizer_destroy(slot) }
+    } else {
+      const invoke = annealing ? module._remagx_simplex_annealing : module._remagx_nelder_mead
+      status = adaptive
+        ? module._remagx_nelder_mead_adaptive(initial, dimension, options, evaluate, stop, progress, reference, 0, best, summary)
+        : reference
+        ? module._remagx_nelder_mead_with_reference(initial, dimension, options, evaluate, stop, progress, reference, 0, best, summary)
+        : invoke(initial, dimension, options, evaluate, stop, progress, 0, best, summary)
+    }
     if (callbackFailed) throw callbackError
     if (status !== 0) {
       const error = new Error(`Simplex optimizer failed (status ${status})`)
@@ -106,20 +124,37 @@ function minimize(module, {
 }
 
 export function minimizeSimplex(module, request) {
-  return minimize(module, request)
+  return optimizerSteps(module, request).next().value
 }
 
 // Explicit settings avoid an implicit temperature schedule or random seed.
-export function minimizeAnnealing(module, request) {
+function annealingOptions(request) {
   const { temperature, temperatureStep, seed } = request
   if (!Number.isFinite(temperature) || temperature < 0 || !Number.isFinite(temperatureStep) ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
     throw new TypeError('Invalid annealing temperature, step or seed')
   }
-  return minimize(module, request, { temperature, temperatureStep, seed })
+  return { temperature, temperatureStep, seed }
+}
+
+export function minimizeAnnealing(module, request) {
+  return optimizerSteps(module, request, annealingOptions(request)).next().value
 }
 
 // Dimension-dependent ordinary simplex; annealing retains its existing policy.
 export function minimizeAdaptiveSimplex(module, request) {
-  return minimize(module, request, undefined, true)
+  return optimizerSteps(module, request, undefined, true).next().value
+}
+
+export async function minimizeInteractive(module, request) {
+  const annealing = request.annealing ? annealingOptions(request.annealing) : undefined
+  const steps = optimizerSteps(module, request, annealing, !annealing, true)
+  try {
+    for (;;) {
+      const step = steps.next()
+      if (step.done) return step.value
+      // A microtask yield would starve the worker's message queue.
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+  } finally { steps.return() }
 }

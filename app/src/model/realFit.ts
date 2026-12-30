@@ -35,11 +35,21 @@ export type RealMinimizer = (request: {
 
 export class FitStoppedBeforeEvaluation extends Error {}
 
+type Optimization = ReturnType<RealMinimizer>
+export type InteractiveMinimizer = (request: Parameters<RealMinimizer>[0]) => Promise<Optimization>
+type FitEngine = RealCalculationEngine & { fitError: FitErrorCalculator }
+type FitCallbacks = [onProgress: (progress: FitProgress) => void, shouldStop?: () => boolean,
+  beforeCalculation?: RealBeforeCalculation, initialOpticalState?: SerialOpticalState, annealingSeed?: number]
+
 // Worker-only orchestration; numerical calculation and optimization are injected.
 // The fit state advances after each evaluation just as CMultiFit::Error does.
+export function runRealFit(project: Project, tables: OpticalTable[], engine: FitEngine,
+  minimize: RealMinimizer, ...callbacks: FitCallbacks): FitResult
+export function runRealFit(project: Project, tables: OpticalTable[], engine: FitEngine,
+  minimize: RealMinimizer | InteractiveMinimizer, ...callbacks: FitCallbacks): FitResult | Promise<FitResult>
 export function runRealFit(project: Project, tables: OpticalTable[],
-  engine: RealCalculationEngine & { fitError: FitErrorCalculator }, minimize: RealMinimizer,
-  onProgress: (progress: FitProgress) => void, shouldStop = () => false, beforeCalculation?: RealBeforeCalculation, initialOpticalState?: SerialOpticalState, annealingSeed?: number): FitResult {
+  engine: FitEngine, minimize: RealMinimizer | InteractiveMinimizer,
+  onProgress: (progress: FitProgress) => void, shouldStop = () => false, beforeCalculation?: RealBeforeCalculation, initialOpticalState?: SerialOpticalState, annealingSeed?: number): FitResult | Promise<FitResult> {
   assertSupportedFitTargets(project)
   // CMultiFit passes state.evo.random to the optimizer constructor for every fit.
   // Preserve the Windows unsigned-32-bit seed conversion for saved integer values;
@@ -154,9 +164,12 @@ export function runRealFit(project: Project, tables: OpticalTable[],
       if (best.result) onProgress({ iteration: progress.iterations, chi2: best.result.chi2, values: best.result.values.slice(),
         ...(best.preview ? { datasetPreview: structuredClone(best.preview) } : {}) })
     } })
-  if (!best.result && result.termination === 'stopped') throw new FitStoppedBeforeEvaluation('Stopped before evaluating a fit candidate.')
-  if (!best.result || result.value !== best.result.chi2 || !Number.isSafeInteger(result.iterations) || result.iterations < 0) {
-    throw new Error('The real optimizer returned an inconsistent fit result.')
+  const finish = (outcome: Optimization): FitResult => {
+    if (!best.result && outcome.termination === 'stopped') throw new FitStoppedBeforeEvaluation('Stopped before evaluating a fit candidate.')
+    if (!best.result || outcome.value !== best.result.chi2 || !Number.isSafeInteger(outcome.iterations) || outcome.iterations < 0) {
+      throw new Error('The real optimizer returned an inconsistent fit result.')
+    }
+    return { ...best.result, iterations: outcome.iterations, stopped: outcome.termination === 'stopped' }
   }
-  return { ...best.result, iterations: result.iterations, stopped: result.termination === 'stopped' }
+  return result instanceof Promise ? result.then(finish) : finish(result)
 }

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createDefaultProject, createLayer } from './defaults'
 import type { Dataset } from './project'
-import type { RealEngine } from '../compute/realEngine'
+import { createRealRequestHandler, type RealEngine } from '../compute/realEngine'
 import { runRealFit, FitStoppedBeforeEvaluation, type RealMinimizer } from './realFit'
 
 function fixture() {
@@ -18,6 +18,36 @@ function fixture() {
     fitError: vi.fn(() => ({ error: 1, accepted: 1 })) }
   return { project, engine }
 }
+
+it('delivers Stop to an active fit, discards queued work and reuses the worker after cleanup', async () => {
+  const { project, engine } = fixture()
+  engine.dielectricTensor = () => ({ values: new Float64Array(18), anisotropic: false })
+  const send = vi.fn()
+  const handle = createRealRequestHandler(send, async () => engine)
+  let release!: () => void
+  const suspend = new Promise<void>(resolve => { release = resolve })
+  let ready!: () => void
+  const started = new Promise<void>(resolve => { ready = resolve })
+  engine.minimizeInteractive = async request => {
+    const parameters = new Float64Array(request.simplex[0])
+    const value = request.objective(parameters)
+    ready()
+    await suspend
+    expect(request.shouldStop()).toBe(true)
+    return { termination: 'stopped', iterations: 0, evaluations: 1, parameters, value }
+  }
+  const fit = handle({ id: 1, kind: 'fit', project })
+  await started
+  const waiting = handle({ id: 2, kind: 'chi2', project })
+  await handle({ kind: 'stopFit' })
+  expect(send).not.toHaveBeenCalled()
+  release()
+  await Promise.all([fit, waiting])
+  expect(send.mock.calls[0][0]).toMatchObject({ id: 1, type: 'result', result: { stopped: true, values: [0] } })
+  expect(send.mock.calls[1][0]).toEqual({ id: 2, type: 'error', message: 'Stopped.' })
+  await handle({ id: 3, kind: 'chi2', project })
+  expect(send.mock.calls[2][0]).toMatchObject({ id: 3, type: 'result' })
+})
 
 it('retains the best evaluated snapshot as later candidates advance the current dataset context', () => {
   const { project, engine } = fixture()
