@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { interpolateTable, parseOpticalTable, tableKindFromFileName } from './tables'
+import { interpolateTable, parseOpticalTable, tableKindFromFileName, tableKinds } from './tables'
 
 const coDb = `#	Optical Constants for Co
 #Energy (eV)	Delta	Beta\r
@@ -9,6 +9,24 @@ const coDb = `#	Optical Constants for Co
 `
 
 describe('optical-constant tables', () => {
+  it.each(Object.keys(tableKinds) as (keyof typeof tableKinds)[])('uses the 2.6 row order at duplicate edges in .%s', kind => {
+    const energies = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3]
+    // Measured with the unchanged 2.6 CTable::Sort and the row index as y.
+    const order = [1, 3, 6, 9, 0, 2, 8, 4, 7, 5]
+    const text = energies.map((e, row) => [e, ...tableKinds[kind].columns.map((_, col) => row * 100 + col)].join(' ')).join('\n')
+    const table = parseOpticalTable(text, 'Edge.' + kind)
+    expect(table.energy).toEqual(order.map(i => energies[i]))
+    table.columns.forEach((column, col) => expect(column).toEqual(order.map(i => i * 100 + col)))
+  })
+
+  it('orders a repeated-energy block without using the JS call stack', () => {
+    const count = 50000
+    const source = Array.from({ length: count }, (_, i) => '770 ' + i + ' 0')
+    const table = parseOpticalTable(source.join('\n'), 'Edge.db')
+    expect(table.energy).toHaveLength(count)
+    expect(table.columns[0].at(-1)).toBe(count / 2 - 1)
+  })
+
   it('reads a .db table, skipping comments and sorting by energy', () => {
     const table = parseOpticalTable(coDb, 'C:\\data\\Co.db')
     expect(table.name).toBe('Co')

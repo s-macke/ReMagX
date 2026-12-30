@@ -26,11 +26,46 @@ export interface OpticalTable {
   energy: number[] // ascending
   columns: number[][] // columns[c][i] belongs to energy[i]
   warnings: string[]
+  duplicateOrder?: '2.6' | 'unknown'
 }
 
 export function tableKindFromFileName(fileName: string): TableKind | undefined {
   const extension = fileName.split('.').pop()?.toLowerCase()
   return extension && extension in tableKinds ? (extension as TableKind) : undefined
+}
+
+// The two sides of an absorption edge can have the same energy. Their order
+// determines interpolation on both sides. Match CTable's middle-pivot order
+// on the original rows, including unsorted input. Ordinary tables need only
+// the built-in sort. A range whose pivot is already its maximum takes two
+// swaps, avoiding a quadratic scan when a file repeats the same energy.
+function orderRows(rows: number[][]) {
+  const sorted = rows.slice().sort((a, b) => a[0] - b[0])
+  if (!sorted.some((row, i) => i > 0 && row[0] === sorted[i - 1][0])) return { ordered: sorted, duplicates: false }
+  const swap = (i: number, j: number) => {
+    const row = rows[i]
+    rows[i] = rows[j]
+    rows[j] = row
+  }
+  const ranges = [[0, rows.length - 1]]
+  while (ranges.length) {
+    const [first, last] = ranges.pop()!
+    swap(first, Math.floor((first + last) / 2))
+    const energy = rows[first][0]
+    let split = last
+    if (energy !== sorted[last][0]) {
+      let next = first + 1
+      while (next <= split) {
+        if (rows[next][0] <= energy) next++
+        else if (rows[split][0] > energy) split--
+        else swap(next++, split--)
+      }
+    }
+    swap(first, split)
+    if (split - first > 1) ranges.push([first, split - 1])
+    if (last - split > 1) ranges.push([split + 1, last])
+  }
+  return { ordered: rows, duplicates: true }
 }
 
 export function parseOpticalTable(content: string, fileName: string): OpticalTable {
@@ -51,20 +86,28 @@ export function parseOpticalTable(content: string, fileName: string): OpticalTab
     if (values.length > width + 1) warnings.push(`Line ${index + 1}: extra columns ignored.`)
     rows.push(values.slice(0, width + 1))
   })
-  rows.sort((a, b) => a[0] - b[0]) // the legacy program sorted tables by energy as well
+  const { ordered, duplicates } = orderRows(rows)
 
   return {
     name: fileName.replace(/\.[^.]+$/, '').split(/[\\/]/).pop() ?? fileName,
     kind,
-    energy: rows.map((r) => r[0]),
-    columns: Array.from({ length: width }, (_, c) => rows.map((r) => r[c + 1])),
+    energy: ordered.map((r) => r[0]),
+    columns: Array.from({ length: width }, (_, c) => ordered.map((r) => r[c + 1])),
+    ...(duplicates ? { duplicateOrder: '2.6' as const } : {}),
     warnings,
+  }
+}
+
+export function requireTableOrder(table: OpticalTable): void {
+  if (table.duplicateOrder === 'unknown') {
+    throw new Error('Re-import ' + table.name + '.' + table.kind + ' from the original file to recover its duplicate energy order.')
   }
 }
 
 // Linear interpolation of all columns at the given energy; values are held constant outside
 // the table range. Returns undefined for an empty table.
 export function interpolateTable(table: OpticalTable, energy: number): number[] | undefined {
+  requireTableOrder(table)
   const e = table.energy
   if (e.length === 0) return undefined
   if (energy <= e[0]) return table.columns.map((c) => c[0])

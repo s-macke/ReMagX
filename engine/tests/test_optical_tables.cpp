@@ -9,7 +9,11 @@ int main() {
             " # comment\n900 +.004 4e-4\n700 .002 2e-4 extra\n700 .003 3e-4\n"
             "broken\n800 NaN .1\n800 1e400 .1\n800 .1x .2\n", "public", "db");
         require(table.width == 2 && table.energies == std::vector<double>({700,700,900}));
-        require(table.values == std::vector<double>({.002,2e-4,.003,3e-4,.004,4e-4}));
+        require(table.values == std::vector<double>({.003,3e-4,.002,2e-4,.004,4e-4}));
+        // Original CTable::Sort with the input row index as the first value.
+        const auto edges = remagx::parse_optical_table(
+            "3 0 10\n1 1 11\n4 2 12\n1 3 13\n5 4 14\n9 5 15\n2 6 16\n6 7 17\n5 8 18\n3 9 19", "edge", "ff");
+        require(edges.values == std::vector<double>({1,11,3,13,6,16,9,19,0,10,2,12,8,18,4,14,7,17,5,15}));
         require(table.skipped_rows == 4 && table.extra_rows == 1);
         const auto tiny = remagx::parse_optical_table("700 -0 4.9406564584124654e-324\n900 1e-400 1e-300", "tiny", "m");
         require(tiny.energies.size() == 2 && std::signbit(tiny.values[0]));

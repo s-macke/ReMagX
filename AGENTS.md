@@ -586,6 +586,12 @@ leave A1–A5 open.
   keeps the incoming measurement metadata. Serial state retains the solver
   energy. 582 app tests, lint/build and the real Chromium regression pass.
 
+- [x] **07 — Match the original ordering of duplicate optical energies.**
+  Preserve both sides of each duplicate edge in the 2.6 order on web and
+  native import. Retain ambiguous older cache entries and require re-import
+  before lookup. Both parsers matched CTable on 3,779 generated sets. 590 app
+  tests, lint/build, four Chromium checks and all 33 native tests pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

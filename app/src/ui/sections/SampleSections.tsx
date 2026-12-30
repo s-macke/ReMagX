@@ -162,6 +162,9 @@ export function OpticalConstantsSection() {
         <p className="material-library-status" aria-live="polite">{!materialLibrary.ready ? 'Loading material library…' : materialLibrary.error ? 'Material library storage needs attention.' : materialLibrary.savedRevision < materialLibrary.revision ? 'Saving material library…' : 'Material library saved in this browser.'}</p>
         {materialLibrary.error && <p role="alert">{materialLibrary.error}</p>}
         {materialLibrary.warning && <p role="alert">{materialLibrary.warning}</p>}
+        {opticalTables.filter(table => table.duplicateOrder === 'unknown').map(table => (
+          <p role="alert" key={table.name + '.' + table.kind}>Re-import {table.name}.{table.kind} from the original file to recover its duplicate energy order.</p>
+        ))}
         {opticalTables.length === 0 ? (
           <Note>No tables loaded. Load .db, .m, .e, .F, .ff or .ffm files; layers refer to them by name (db column).</Note>
         ) : (

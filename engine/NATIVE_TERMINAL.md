@@ -119,8 +119,10 @@ only after a successful primary refresh. Manual mode ignores all table files and
 rebuilds tensors. The saved project and files remain unchanged.
 
 The reader accepts whitespace-separated decimal/scientific finite double values,
-ignores blank/comment lines, sorts energies stably and reports skipped malformed
-rows and extra columns on stderr. Such diagnostics do not echo file contents.
+ignores blank/comment lines and reports skipped malformed rows and extra
+columns on stderr. Energies are sorted in the original 2.6 CTable order.
+Equal energies retain both rows. Their order affects interpolation on each
+side of the edge. Diagnostics do not echo file contents.
 Unreadable/nonregular table files fail explicitly.
 
 Automatic element constants use exact-name `.ff` and `.ffm` files from the same

@@ -94,6 +94,52 @@ test('a BeforeCalculation energy change affects the solver and leaves the π cor
   expect((await diagram(page))[0][1][1]).toBeCloseTo(7.7890719632955e-4, 15)
 })
 
+test('a fresh optical edge recovers the original reflectivity and replaces an ambiguous cached table', async ({ page }) => {
+  const library = page.getByRole('button', { name: 'Optical Constants Database' })
+  await library.click()
+  await expect(page.locator('.material-library-status')).toHaveText('Material library saved in this browser.')
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('remagx-materials', 1)
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const database = request.result
+      const transaction = database.transaction('tables', 'readwrite')
+      transaction.objectStore('tables').put({ version: 1, table: { name: 'Co', kind: 'db', warnings: [],
+        energy: [700, 770, 770, 800], columns: [[.001, .002, .01, .02], [.0001, .0001, .0001, .0001]] } }, '["Co","db"]')
+      transaction.oncomplete = () => { database.close(); resolve() }
+      transaction.onabort = () => { database.close(); reject(transaction.error) }
+    }
+  }))
+  await page.reload()
+  if (await library.getAttribute('aria-expanded') !== 'true') await library.click()
+  await expect(page.getByRole('alert')).toContainText('Re-import Co.db')
+  const p = createDefaultProject()
+  p.experiment.energy = 750
+  // Incident amplitude literals from the public default.all reference.
+  p.experiment.polarization.beam1 = { sigma: { re: .707107, im: 0 }, pi: { re: 0, im: .707107 } }
+  p.experiment.polarization.beam2 = { sigma: { re: .707107, im: 0 }, pi: { re: 0, im: -.707107 } }
+  p.experiment.qzScan = { ...p.experiment.qzScan, qzMin: 0, qzMax: .2, points: 4 }
+  p.calculation.automaticOpticalConstants = true
+  await open(page, p, 'edge.json')
+  await expect(page.getByRole('button', { name: 'Error details' })).toBeVisible()
+  const input = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Load tables…' }).click()
+  const data = [
+    ['Co.db', '700 .001 .0001\n770 .002 .0001\n770 .01 .0001\n800 .02 .0001'],
+    ['Cu.db', '700 .00165 .00029911\n810 .00165 .00029911'],
+    ['vacuum.db', '700 0 0\n810 0 0'],
+  ]
+  await (await input).setFiles(data.map(([name, text]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })))
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  const [curve] = await diagram(page)
+  expect(curve[1][1]).toBeCloseTo(.21083984432598377, 13)
+  expect(curve[3][1]).toBeCloseTo(.0017485198453273043, 14)
+  await expect(page.locator('.material-library-status')).toHaveText('Material library saved in this browser.')
+  await page.reload()
+  await open(page, p, 'edge-reload.json')
+  expect((await diagram(page))[0]).toEqual(curve)
+})
+
 test('qz⁴ affects both exported series and selecting a dataset loads its experiment', async ({ page }) => {
   const p = measuredProject()
   p.calculation.postProcessing.multiplyByQz4 = true

@@ -11,6 +11,42 @@
 #include <utility>
 
 namespace remagx {
+namespace {
+// Match the original CTable permutation at duplicate energies. Sorting only
+// the tied group loses information about earlier partitions of the file.
+// Keep sorted keys for the maximum test, so even long runs of identical
+// energies need only two swaps per partition and no recursive call stack.
+void order_rows(std::vector<std::vector<double>>& rows) {
+    std::vector<double> energies;
+    energies.reserve(rows.size());
+    for (const auto& row : rows) energies.push_back(row[0]);
+    std::sort(energies.begin(), energies.end());
+    if (std::adjacent_find(energies.begin(), energies.end()) == energies.end()) {
+        std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a[0] < b[0]; });
+        return;
+    }
+    std::vector<std::pair<size_t, size_t>> ranges{{0, rows.size() - 1}};
+    while (!ranges.empty()) {
+        const auto [first, last] = ranges.back();
+        ranges.pop_back();
+        std::swap(rows[first], rows[first + (last - first) / 2]);
+        const double energy = rows[first][0];
+        size_t split = last;
+        if (energy != energies[last]) {
+            size_t next = first + 1;
+            while (next <= split) {
+                if (rows[next][0] <= energy) ++next;
+                else if (rows[split][0] > energy) --split;
+                else std::swap(rows[next++], rows[split--]);
+            }
+        }
+        std::swap(rows[first], rows[split]);
+        if (split - first > 1) ranges.emplace_back(first, split - 1);
+        if (last - split > 1) ranges.emplace_back(split + 1, last);
+    }
+}
+}
+
 OpticalTable parse_optical_table(std::string_view text, std::string name, std::string kind) {
     OpticalTable result;
     result.name = std::move(name); result.kind = std::move(kind);
@@ -44,7 +80,7 @@ OpticalTable parse_optical_table(std::string_view text, std::string name, std::s
         if (fields >> extra) ++result.extra_rows;
         rows.push_back(std::move(row));
     }
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& left, const auto& right) { return left[0] < right[0]; });
+    order_rows(rows);
     result.energies.reserve(rows.size()); result.values.reserve(rows.size() * result.width);
     for (const auto& row : rows) {
         result.energies.push_back(row[0]);

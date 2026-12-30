@@ -1737,3 +1737,16 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   qz 0.55, the original reference returned 0.00077890719632954996. The real
   browser worker agreed to within 1e-15, also reproducing the uncorrected
   4.873605309266975e-7 control. No script API or tolerance changed.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, finding 07.
+  CTable sorts all input rows before lookup. The middle-pivot permutation
+  for ties changes neighboring interpolation. Both parsers matched the
+  unchanged original sort for all 3,279 sequences of lengths 1–7 using three
+  keys, plus 500 seeded longer inputs. Chromium and the 2.6 reference gave
+  R = 0.21083984432598377 at 750 eV and qz 0.1. At qz 0.2 both also agreed
+  with native R = 0.0017485198453273043. Identical duplicate rows are safe
+  to reuse. Older browser records with conflicting duplicates lack the
+  incoming row order. Keep them intact, explain the required re-import and
+  reject ambiguous lookups. The Chromium case checked replacement and reload.
+  A 60-second synthetic diagnostic test timed out under load, then passed in
+  isolation and in the full one-worker run at the original timeout.

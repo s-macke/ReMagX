@@ -9,7 +9,7 @@ import { assertRealAlgorithm } from '../model/realAlgorithm'
 import { prepareStandaloneQz } from '../model/standaloneQz'
 import { prepareStandaloneFit } from '../model/standaloneFit'
 import { prepareStandaloneEnergyScan } from '../model/standaloneEnergyScan'
-import type { OpticalTable } from '../import/tables'
+import { requireTableOrder, type OpticalTable } from '../import/tables'
 import { prepareManualScript } from '../model/manualScript'
 import { createBeforeCalculation, createProjectScript } from './lua/beforeCalculation'
 import type { LuaSession } from './lua/runtime'
@@ -62,7 +62,11 @@ export function createRealRequestHandler(send: (response: WorkerResponse) => voi
       calculator ??= load().catch(error => { calculator = null; throw error })
       const loaded = await calculator
       lookupSession = loaded.createLookupSession?.()
-      const engine = lookupSession ? { ...loaded, lookup: lookupSession.lookup } : loaded
+      const lookup = lookupSession?.lookup ?? loaded.lookup
+      const engine: RealEngine = { ...loaded, lookup: (table, queries, cursor) => {
+        requireTableOrder(table)
+        return lookup(table, queries, cursor)
+      } }
       if (message.kind === 'segmentLayers' || message.kind === 'depthProfile' || message.kind === 'densityProfiles') {
         const scripted = message.project.scripts.enabled && message.project.scripts.beforeCalculation.trim()
         const session = scripted && createLuaSession ? await createLuaSession() : undefined

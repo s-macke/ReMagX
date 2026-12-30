@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { parseOpticalTable } from '../import/tables'
+import { parseOpticalTable, requireTableOrder } from '../import/tables'
 import { mergeOpticalTables, readStoredOpticalTable } from './materialLibrary'
 import { initialState, reducer } from '../state/appState'
 
@@ -12,6 +12,19 @@ it('replaces one material/kind, retaining other kinds, names and import warnings
   expect(mergeOpticalTables([original, magnetic, other], [replacement])).toEqual([replacement, magnetic, other])
   expect(readStoredOpticalTable({ version: 1, table: other })).toEqual(other)
   expect(original.columns[0]).toEqual([1, 3])
+})
+
+it('retains cached edges, requires re-import for ambiguous old rows and never sorts an import twice', () => {
+  const edge = parseOpticalTable('700 0 0\n770 2 3\n770 4 5\n800 6 7', 'Co.db')
+  expect(edge.columns[0]).toEqual([0, 4, 2, 6])
+  expect(readStoredOpticalTable({ version: 1, table: edge })).toEqual(edge)
+  const old = { ...edge, duplicateOrder: undefined, columns: [[0, 2, 4, 6], [0, 3, 5, 7]] }
+  const cached = readStoredOpticalTable({ version: 1, table: old })!
+  expect(cached.columns).toEqual(old.columns)
+  expect(() => requireTableOrder(cached)).toThrow('Re-import Co.db')
+  expect(() => requireTableOrder(mergeOpticalTables([cached], [edge])[0])).not.toThrow()
+  const identical = { ...old, columns: [[0, 2, 2, 6], [0, 3, 3, 7]] }
+  expect(() => requireTableOrder(readStoredOpticalTable({ version: 1, table: identical })!)).not.toThrow()
 })
 
 it('rejects unreadable and newer-version records without accepting mismatched columns', () => {
