@@ -16,6 +16,34 @@ async function storedThickness(page: Page) {
   })
 }
 
+test('empty and misnamed legacy uploads preserve edits, Undo and the recovery copy', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, 'showOpenFilePicker', { value: undefined }) })
+  await page.goto('/')
+  const cell = page.getByRole('textbox', { name: 'thickness of layer 1', exact: true })
+  const undo = page.getByRole('button', { name: 'Undo (Ctrl+Z)', exact: true })
+  await cell.fill('24')
+  await cell.press('Enter')
+  await expect.poll(() => storedThickness(page)).toBe(24)
+  for (const input of ['', JSON.stringify(createDefaultProject())]) {
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Open… (Ctrl+O)' }).click()
+    await (await chooser).setFiles({ name: 'broken.all', mimeType: 'text/plain', buffer: Buffer.from(input) })
+    const dialog = page.getByRole('dialog', { name: 'Could not open the file' })
+    await expect(dialog).toContainText('no usable ReMagX settings')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(page.locator('.menu-bar__file')).toHaveText('default.json • unsaved')
+    await expect(cell).toHaveValue('24')
+    await expect(undo).toBeEnabled()
+  }
+  await undo.click()
+  await expect(cell).toHaveValue('10')
+  await page.getByRole('button', { name: 'Redo (Ctrl+Y)' }).click()
+  await expect(cell).toHaveValue('24')
+  await page.reload()
+  await expect(cell).toHaveValue('24')
+  await expect(page.getByRole('status')).toContainText('Restored the last session.')
+})
+
 for (const change of ['edit', 'open', 'new', 'empty'] as const) {
   test(`delayed recovery preserves ${change} and autosaves it for the next reload`, async ({ page }) => {
     await page.addInitScript(() => {

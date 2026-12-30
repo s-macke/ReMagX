@@ -14,6 +14,7 @@ interface OpenFilePickerOptions {
 interface SaveFilePickerOptions {
   types?: FilePickerAcceptType[]
   suggestedName?: string
+  excludeAcceptAllOption?: boolean
 }
 
 interface Window {

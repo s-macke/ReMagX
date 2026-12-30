@@ -13,7 +13,7 @@ export interface OpenedProject {
 export async function readProjectFile(file: File): Promise<OpenedProject> {
   const name = file.name
   if (name.toLowerCase().endsWith('.all')) {
-    const { project, report } = importAllFile(await file.arrayBuffer(), name)
+    const { project, report } = importAllFile(await file.arrayBuffer(), name, { requireProjectData: true })
     return { project, fileName: name.replace(/\.all$/i, '.json'), report }
   }
   let data: unknown
@@ -32,7 +32,7 @@ function downloadProject(project: Project, fileName: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = fileName.endsWith('.json') ? fileName : `${fileName}.json`
+  link.download = jsonFileName(fileName)
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
@@ -66,6 +66,8 @@ const PROJECT_TYPES: FilePickerAcceptType[] = [
   { description: 'ReMagX project or legacy state file', accept: { 'application/json': ['.json'], 'text/plain': ['.all'] } },
 ]
 const JSON_TYPES: FilePickerAcceptType[] = [{ description: 'ReMagX project', accept: { 'application/json': ['.json'] } }]
+const isJsonFile = (name: string) => name.toLowerCase().endsWith('.json')
+const jsonFileName = (name: string) => isJsonFile(name) ? name : `${name}.json`
 
 // The file the current project was opened from or last saved to (JSON only; a legacy .all
 // file is never overwritten).
@@ -97,7 +99,7 @@ export async function openProjectInteractive(isCurrent: () => boolean = () => tr
     const opened = await readProjectFile(await handle.getFile())
     if (!active()) return null
     forgetCurrentFile()
-    currentHandle = handle.name.toLowerCase().endsWith('.json') ? handle : null
+    currentHandle = isJsonFile(handle.name) ? handle : null
     return opened
   } catch (error) {
     if (isAbort(error)) return null
@@ -105,37 +107,51 @@ export async function openProjectInteractive(isCurrent: () => boolean = () => tr
   }
 }
 
-async function writeToHandle(handle: FileSystemFileHandle, project: Project): Promise<void> {
-  const writable = await handle.createWritable()
-  await writable.write(JSON.stringify(project, null, 1))
-  await writable.close()
+// Save As can return another handle to the same entry. Keep the one document's
+// writes in order through close(), even across a change of file session.
+let pendingWrite = Promise.resolve()
+
+function writeToHandle(handle: FileSystemFileHandle, project: Project): Promise<void> {
+  if (!isJsonFile(handle.name)) throw new Error('Choose a .json filename. Legacy .all files are import-only.')
+  const write = pendingWrite.then(async () => {
+    const writable = await handle.createWritable()
+    try {
+      await writable.write(JSON.stringify(project, null, 1))
+      await writable.close()
+    } catch (error) {
+      await writable.abort().catch(() => { /* Preserve the original write error. */ })
+      throw error
+    }
+  })
+  pendingWrite = write.catch(() => { /* A failed save must not block the next one. */ })
+  return write
 }
 
 // Saves the project. Returns the file name it was saved under, or null if the user cancelled.
 export async function saveProjectToFile(project: Project, fileName: string, saveAs: boolean, isCurrent: () => boolean = () => true): Promise<string | null> {
   assertValidProject(project)
   const generation = fileGeneration, sequence = ++saveSequence
-  const active = () => isCurrent() && generation === fileGeneration && sequence === saveSequence
-  try {
-    if (!saveAs && currentHandle) {
-      const handle = currentHandle
-      await writeToHandle(handle, project)
-      return active() ? handle.name : null
+  const active = () => isCurrent() && generation === fileGeneration
+  let handle = saveAs ? null : currentHandle
+  if (!handle) {
+    if (!window.showSaveFilePicker) {
+      downloadProject(project, fileName)
+      return jsonFileName(fileName)
     }
-    if (window.showSaveFilePicker) {
-      const handle = await window.showSaveFilePicker({ types: JSON_TYPES, suggestedName: fileName.endsWith('.json') ? fileName : `${fileName}.json` })
-      if (!active()) return null
-      await writeToHandle(handle, project)
-      if (!active()) return null
-      currentHandle = handle
-      return handle.name
+    try {
+      handle = await window.showSaveFilePicker({ types: JSON_TYPES, suggestedName: jsonFileName(fileName), excludeAcceptAllOption: true })
+    } catch (error) {
+      if (isAbort(error)) return null
+      throw error
     }
-    downloadProject(project, fileName)
-    return fileName
-  } catch (error) {
-    if (isAbort(error)) return null
-    throw error
+    if (!active() || sequence !== saveSequence) return null
   }
+  await writeToHandle(handle, project)
+  // Completed writes are ordered. Retain the last successful snapshot even if
+  // the user cancels a subsequent picker or the next write fails.
+  if (!active()) return null
+  currentHandle = handle
+  return handle.name
 }
 
 export function downloadText(fileName: string, text: string): void {

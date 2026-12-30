@@ -214,7 +214,9 @@ function legacyFirstStep(value: number, upperBound: number): number {
   return step
 }
 
-export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName = 'project.all'): ImportResult {
+// The compatibility parser also handles isolated settings and diagnostic fragments.
+// Opening a document must never replace it with defaults from an unrecognized file.
+export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName = 'project.all', { requireProjectData = false } = {}): ImportResult {
   const content =
     typeof input === 'string' ? input : new TextDecoder('utf-8', { fatal: false }).decode(input)
   const messages: ImportMessage[] = []
@@ -248,6 +250,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
   let scriptParameters: number[] | null = null
   let energy = 0
   let precisionLine: number | null = null
+  let hasProjectData = false
 
   const assignments = parseAssignments(content)
   const last = assignments.at(-1)
@@ -261,6 +264,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
         warn(`"${a.key}": "${a.value}" is not a number; kept ${fallback}.`, a.line)
         return fallback
       }
+      hasProjectData = true
       return Number(match[1])
     }
     const integer = (fallback: number): number => {
@@ -269,6 +273,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
         warn(`"${a.key}": "${a.value}" is not an integer; kept ${fallback}.`, a.line)
         return fallback
       }
+      hasProjectData = true
       return Number(match[1])
     }
     const flag = (fallback: boolean): boolean => integer(fallback ? 1 : 0) !== 0
@@ -370,6 +375,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
 
       // --- layers ---------------------------------------------------------------------------
       case 'layer':
+        hasProjectData ||= INTEGER_PREFIX.test(a.value)
         if (!layers) layers = []
         layers.push(createLayer())
         layerZ.push(0)
@@ -447,6 +453,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
         break
       }
       case 'element':
+        hasProjectData ||= !!a.value.trim()
         elements.push({ element: a.value, f1: 0, f2: 0, f1Mag: 0, f2Mag: 0, slabs: [] })
         break
       case 'el_layer':
@@ -928,6 +935,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
         break
       case 'scriptline':
       case 'defaultscriptline':
+        hasProjectData ||= !!a.text.trim()
         if (a.hadComment) {
           warn(`Script line ${a.line}: text after "#" was dropped, as the legacy program did.`, a.line)
         }
@@ -938,6 +946,7 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
         sample.multilayer.enabled = flag(false)
         break
       case 'multilayerscript':
+        hasProjectData ||= !!a.text.trim()
         sample.multilayer.pattern = a.text
         break
 
@@ -948,6 +957,10 @@ export function importAllFile(input: string | ArrayBuffer | Uint8Array, fileName
       }
     }
 
+  }
+
+  if (requireProjectData && !hasProjectData) {
+    throw new ImportError(`"${fileName}" contains no usable ReMagX settings. Choose a legacy .all file or open a JSON project with the .json extension.`)
   }
 
   // --- finish open sections (legacy pushes the last open entries at the end) -----------------

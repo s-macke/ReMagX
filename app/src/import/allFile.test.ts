@@ -22,6 +22,21 @@ describe('parseAssignments (legacy tokenizing)', () => {
 })
 
 describe('importAllFile', () => {
+  it('refuses to open defaults as a project when the input contains no usable legacy data', () => {
+    const open = (source: string) => importAllFile(source, 'broken.all', { requireProjectData: true })
+    for (const source of ['', ' \r\n# comment\n', 'truncated text', 'fileversion = 1\nlayerversion = 3\n',
+      'unused = 4\nparallelization = 1\n', 'energy = broken\n', 'layer_d = 20\n',
+      JSON.stringify(importAllFile(defaultAll).project, null, 2)]) {
+      expect(() => open(source)).toThrow(/no usable ReMagX settings/)
+    }
+    expect(() => open('fileversion = 2\n')).toThrow(/not supported/)
+    const sparse = open('unknown = 2\nenergy = 825\n')
+    expect(sparse.project.experiment.energy).toBe(825)
+    expect(sparse.report.ignoredKeys).toEqual([{ key: 'unknown', count: 1, firstLine: 1 }])
+    expect(open('layer = 0\nlayer = 1\nlayer = 2\n').project.sample.layers).toHaveLength(3)
+    expect(open('scriptline = par[0] = 3\n').project.scripts.beforeCalculation).toBe('par[0] = 3')
+  })
+
   it('uses the original local segmentation default when the file omits the model', () => {
     expect(importAllFile('numberofpoints = 2\n').project.calculation.segmentation.scope).toBe('local')
   })

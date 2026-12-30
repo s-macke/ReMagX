@@ -630,6 +630,15 @@ leave A1–A5 open.
   18 evidence links and the diff were checked. Application, native and
   browser results are reused from the unchanged inputs above.
 
+### Follow-up review fixes — 2026-12-30
+
+- [x] **21, 22, 25 — Protect project files and recovery.**
+  Save and Save As close writes in order and require a JSON destination.
+  Opening empty or unrecognized legacy data leaves the file, edits, Undo
+  and autosave intact. All 99 private projects passed the stricter Open
+  check. All 978 public import comparisons, 23 Chromium checks, 592 app
+  tests, lint, build and the schema check pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

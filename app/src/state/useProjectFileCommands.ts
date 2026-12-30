@@ -21,14 +21,14 @@ export function useProjectFileCommands() {
   const currentSession = useRef(fileSession)
   useLayoutEffect(() => { currentSession.current = fileSession }, [fileSession])
   const dispatch = useDispatch()
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ title: string; message: string } | null>(null)
 
   const open = async () => {
     try {
       const opened = await openProjectInteractive(() => currentSession.current === fileSession)
       if (opened) dispatch({ type: 'loadProject', ...opened, unsaved: opened.report !== undefined })
     } catch (e) {
-      if (currentSession.current === fileSession) setError((e as Error).message)
+      if (currentSession.current === fileSession) setError({ title: 'Could not open the file', message: (e as Error).message })
     }
   }
 
@@ -37,7 +37,7 @@ export function useProjectFileCommands() {
       const savedAs = await saveProjectToFile(project, fileName, saveAs, () => currentSession.current === fileSession)
       if (savedAs) dispatch({ type: 'markSaved', fileName: savedAs, project, session: fileSession })
     } catch (e) {
-      if (currentSession.current === fileSession) setError(`Saving failed: ${(e as Error).message}`)
+      if (currentSession.current === fileSession) setError({ title: 'Could not save the file', message: (e as Error).message })
     }
   }
 
@@ -48,11 +48,11 @@ export function useProjectFileCommands() {
 
   const openExample = (example: (typeof projectExamples)[number]) => {
     try {
-      const { project: imported, report } = importAllFile(example.content, example.file)
+      const { project: imported, report } = importAllFile(example.content, example.file, { requireProjectData: true })
       forgetCurrentFile()
       dispatch({ type: 'loadProject', project: imported, fileName: example.file.replace('.all', '.json'), report, unsaved: true })
     } catch (e) {
-      if (currentSession.current === fileSession) setError((e as Error).message)
+      if (currentSession.current === fileSession) setError({ title: 'Could not open the file', message: (e as Error).message })
     }
   }
 

@@ -1826,3 +1826,19 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   connects the 20 findings from 8dd5982 to their reproduction and evidence.
   It summarizes existing results through d1ba1f4. No additional feature,
   scope decision or acceptance exception is implied by this record.
+
+- 2026-12-30 — Follow-up on 10c507d, findings 21, 22 and 25 (D-8/D-13).
+  Sequence checks alone let an earlier file close overwrite a later save.
+  Invoke the picker during the user action, validate its returned extension
+  before opening a stream and serialize writes through close, including
+  different handles for the same entry. A failed write is reported and
+  releases the queue. A superseded picker cannot start a write. Switching
+  projects prevents an old completion from changing the current document.
+  Opening a legacy file requires usable settings before replacing the
+  project. The parser still accepts diagnostic fragments for native parity.
+  Chromium private files with substituted pickers preserved 30 Å after
+  delayed 20 Å writes, rejected a .ALL destination without writing, and
+  recovered from a failed stream. Empty and misnamed uploads preserved
+  the active edits, Undo/Redo and the IndexedDB recovery copy. The strict
+  gate passed on 99 private inputs, and 978 public parser comparisons passed.
+  OS-specific picker dialogs and cross-tab coordination were outside the check.

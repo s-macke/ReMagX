@@ -284,8 +284,8 @@ function Workspace() {
         <ImportReportDialog report={state.importReport} fileName={state.fileName.replace('.json', '.all')} onClose={() => dispatch({ type: 'dismissImportReport' })} />
       )}
       {error && (
-        <Dialog title="Could not open the file" onClose={clearError}>
-          <pre className="dialog__pre">{error}</pre>
+        <Dialog title={error.title} onClose={clearError}>
+          <pre className="dialog__pre">{error.message}</pre>
         </Dialog>
       )}
       {asciiFile && (

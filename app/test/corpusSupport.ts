@@ -26,7 +26,7 @@ export function discoverCorpus(directory: string | undefined): string[] {
 
 export function validateCorpusFile(file: string): void {
   try {
-    const { project } = importAllFile(readFileSync(file), 'private project')
+    const { project } = importAllFile(readFileSync(file), 'private project', { requireProjectData: true })
     if (!projectSchema.safeParse(project).success) throw new Error('Invalid project')
   } catch {
     throw new Error('Private corpus project could not be read, imported or schema-validated. Details are withheld.')
