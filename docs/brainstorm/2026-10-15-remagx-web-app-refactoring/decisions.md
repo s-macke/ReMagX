@@ -1880,3 +1880,11 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   A stopped Wasmoon fit with a worse last evaluation kept the winning
   derived values. Invalid output leaves the current project unchanged.
   No optimizer, objective, script API or tolerance changes.
+
+- 2026-12-30 — The [follow-up record](../../review/original-comparison.md#follow-up-on-10c507d)
+  covers findings 21–26 through 21e8bce. All six original reproductions
+  passed on the corrected build. The separate 2.6 loader comparison covered
+  the same 99 private inputs plus six synthetic cases at D-23, including
+  178,236 tensor components. Chromium's 10,000-point, 102-layer UI check
+  passed, including Stop and error recovery. Reuse the unchanged app tests,
+  lint and build for this documentation change. Acceptance A1–A5 remains open.

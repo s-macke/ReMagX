@@ -660,6 +660,13 @@ leave A1–A5 open.
   lint/build, three focused Chromium checks and the Chromium worker
   comparisons pass.
 
+- [x] **Follow-up comparison record.**
+  The [review notes](docs/review/original-comparison.md) cover findings
+  21–26 and recovery for older files. All six reproductions passed on the
+  local production build. Original loader fields and 178,236 tensor
+  components matched across 99 private and six synthetic projects. All
+  26 IDs, 21 evidence files, inline links and the diff were checked.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

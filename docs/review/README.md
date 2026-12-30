@@ -12,9 +12,10 @@ open acceptance items A1–A5. The [specification](../brainstorm/2026-10-15-rema
 defines AC-1 through AC-15. The [decision journal](../brainstorm/2026-10-15-remagx-web-app-refactoring/decisions.md)
 settles scope and approved differences from the original application.
 
-The [original comparison follow-up](original-comparison.md) maps all 20
-findings on `8dd5982` to regression checks and describes how to handle
-older optical tables, saved fit flags and terminal inputs.
+The [original comparison follow-up](original-comparison.md) maps the 20
+findings on `8dd5982` and the six on `10c507d` to regression checks.
+It also covers upgrade and recovery steps for older files, scripted fits,
+theta scans, optical tables and terminal inputs.
 
 ## Review by workflow
 
