@@ -76,9 +76,11 @@ const layerField = {
   electronEscapeDepth: 'electronEscapeDepth',
 } as const
 
+export type FitTarget = Pick<FitParameter, 'target' | 'index' | 'elementIndex'>
+
 // Returns a reference (getter/setter pair) to the project value a parameter fits, or undefined
 // if the target does not exist in this project or has no stored value (Kramers-Kronig, gain).
-function locate(project: Project, p: FitParameter): { get: () => number; set: (v: number) => void } | undefined {
+function locate(project: Project, p: FitTarget): { get: () => number; set: (v: number) => void } | undefined {
   const i = p.index ?? -1
   const dataset = project.activeDatasetIndex === null ? undefined : project.datasets[project.activeDatasetIndex]
   const target = p.target
@@ -131,7 +133,7 @@ function locate(project: Project, p: FitParameter): { get: () => number; set: (v
   return undefined
 }
 
-export function readFitTarget(project: Project, p: FitParameter): number | undefined {
+export function readFitTarget(project: Project, p: FitTarget): number | undefined {
   return locate(project, p)?.get()
 }
 
@@ -142,13 +144,39 @@ export function writeFitTarget(project: Project, p: FitParameter, value: number)
   return ref !== undefined
 }
 
-// A new parameter starting at the current project value, bounded to ±50 % (legacy users set
-// bounds by hand; this is only a starting point).
+// Unit1.cpp AddFitVariable. These are suggestions for new rows only. Preserve
+// imported and edited limits, including fixed variables, verbatim.
+function initialLimits(target: FitTargetKind, value: number): [number, number] {
+  switch (target) {
+    case 'thickness': case 'elementThickness': case 'profileCenter': return [0, 10000]
+    case 'roughness': case 'elementRoughness': return [0, 20]
+    case 'delta': return [-.1, .1]
+    case 'angularResolution': case 'beta': return [0, .1]
+    case 'intensityScale': return [.1 * value, 10 * value]
+    case 'qzShift': return [-1, 1]
+    case 'energyShift': return [-1000, 1000]
+    case 'elementDensity': return [0, 1]
+    case 'elementF1': case 'elementF1Mag': case 'elementF2Mag': return [-10000, 10000]
+    case 'elementF2': return [0, 10000]
+    case 'profileWidth': return [0, 10 * value]
+    case 'profileDeltaAmplitude': case 'profileBetaAmplitude':
+    case 'deltaMag': case 'betaMag': return [-10 * value, 10 * value]
+    case 'scriptParameter': return [0, 2]
+    case 'magnetizationGamma': return [-180, 180]
+    case 'magnetizationPhi': return [0, 180]
+    case 'electronEscapeDepth': case 'electronGain': return [0, 5 * value]
+    case 'betaKramersKronig': case 'deltaKramersKronig': return [-1, 1]
+  }
+}
+
 export function createFitParameter(project: Project, target: FitTargetKind, index: number | null, elementIndex: number | null): FitParameter {
   const draft: FitParameter = { target, index, elementIndex, value: 0, step: 0, lowerBound: 0, upperBound: 0 }
-  const value = readFitTarget(project, draft) ?? 0
-  const span = Math.abs(value) * 0.5 || 1
-  return { ...draft, value, step: Math.abs(0.05 * value) || 0.05, lowerBound: value - span, upperBound: value + span }
+  const value = readFitTarget(project, draft) ?? (target === 'intensityScale' ? 1 : 0)
+  const [a, b] = initialLimits(target, value)
+  const delta = target === 'magnetizationGamma' || target === 'magnetizationPhi' ? 1 : .05 * value
+  // A signed magnetic coefficient can reverse the two suggested endpoints.
+  return { ...draft, value, step: delta > 0 ? delta : 1e-7,
+    lowerBound: Math.max(-Number.MAX_VALUE, Math.min(a, b)), upperBound: Math.min(Number.MAX_VALUE, Math.max(a, b)) }
 }
 
 // Copy of the project that writes can be applied to: everything is copied except the measured

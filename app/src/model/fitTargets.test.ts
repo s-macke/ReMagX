@@ -14,10 +14,19 @@ import {
 import { normalizeBeam, presetOfBeam } from './presets'
 
 describe('fit targets', () => {
+  it('uses the original domain and initial step for new layer and magnetic targets', () => {
+    const project = createDefaultProject()
+    project.sample.layers[1].deltaMag = -1e-4
+    expect(createFitParameter(project, 'thickness', 1, null)).toMatchObject({ lowerBound: 0, upperBound: 10000, step: .5 })
+    expect(createFitParameter(project, 'beta', 1, null)).toMatchObject({ lowerBound: 0, upperBound: .1 })
+    expect(createFitParameter(project, 'deltaMag', 1, null)).toMatchObject({ lowerBound: -.001, upperBound: .001, step: 1e-7 })
+    expect(createFitParameter(project, 'magnetizationGamma', 1, null)).toMatchObject({ lowerBound: -180, upperBound: 180, step: 1 })
+  })
+
   it('reads and writes layer quantities', () => {
     const project = createDefaultProject()
     const parameter = createFitParameter(project, 'roughness', 3, null)
-    expect(parameter).toMatchObject({ value: 5, lowerBound: 2.5, upperBound: 7.5 })
+    expect(parameter).toMatchObject({ value: 5, lowerBound: 0, upperBound: 20 })
     expect(fitParameterName(project, parameter)).toBe('σ (layer 3)')
     expect(writeFitTarget(project, parameter, 4)).toBe(true)
     expect(project.sample.layers[3].roughness).toBe(4)

@@ -3,7 +3,6 @@
 
 import { useState } from 'react'
 import {
-  createFitParameter,
   fitParameterName,
   fitTargetInfo,
   readFitTarget,
@@ -15,7 +14,9 @@ import { fitTargetKinds, type FitTargetKind, type Project } from '../../model/pr
 import { useAppState, useDispatch } from '../../state/context'
 import { useEditProject } from '../../state/useEditProject'
 import { useFitRunner } from '../../state/useFitRunner'
-import { ButtonRow, CheckboxField, Field, Group, Note, NumberField, RadioGroupField } from '../form'
+import { addFitParameter, cellIsFitted, removeFitParameter, unlistedFitTargets } from '../../model/cellFit'
+import { FitCheckbox } from '../FitCheckbox'
+import { ButtonRow, Field, Group, Note, NumberField, RadioGroupField } from '../form'
 import { NumberCell } from '../NumberCell'
 import { formatNumber } from '../numberFormat'
 
@@ -58,13 +59,14 @@ export function FitAlgorithmSection() {
 export function AdditionalFitParametersSection() {
   const { project } = useAppState()
   const edit = useEditProject()
-  const fit = project.fit
+  const unlisted = unlistedFitTargets(project)
   return (
     <>
-      <CheckboxField label="angular resolution" checked={fit.fitAngularResolution} onChange={(v) => edit((p) => void (p.fit.fitAngularResolution = v))} />
-      <CheckboxField label="intensity scaling factor" checked={fit.fitIntensityScale} onChange={(v) => edit((p) => void (p.fit.fitIntensityScale = v))} />
-      <CheckboxField label="qz measurement shift" checked={fit.fitQzShift} onChange={(v) => edit((p) => void (p.fit.fitQzShift = v))} />
-      <CheckboxField label="energy measurement shift" checked={fit.fitEnergyShift} onChange={(v) => edit((p) => void (p.fit.fitEnergyShift = v))} />
+      <FitCheckbox label="angular resolution" target={{ target: 'angularResolution', index: null, elementIndex: null }} />
+      <FitCheckbox label="intensity scaling factor" target={{ target: 'intensityScale', index: null, elementIndex: null }} />
+      <FitCheckbox label="qz measurement shift" target={{ target: 'qzShift', index: null, elementIndex: null }} />
+      <FitCheckbox label="energy measurement shift" target={{ target: 'energyShift', index: null, elementIndex: null }} />
+      {unlisted.length > 0 && <Note>The saved selection for {unlisted.join(', ')} has no parameter row. Check the corresponding box to include it in the fit.</Note>}
       <Group title="Script parameter list">
         {project.scripts.parameters.length === 0 ? (
           <Note>No script parameters. Scripts read them as par[0], par[1], …</Note>
@@ -127,7 +129,7 @@ export function FitAlgorithmParametersSection() {
 
 function AddFitParameter() {
   const { project } = useAppState()
-  const edit = useEditProject()
+  const dispatch = useDispatch()
   const [target, setTarget] = useState<FitTargetKind>('thickness')
   const [index, setIndex] = useState(1)
   const [elementIndex, setElementIndex] = useState(0)
@@ -137,15 +139,8 @@ function AddFitParameter() {
   const selectedIndex = options.some((o) => o.value === index) ? index : options[0]?.value
   const missing = (kind !== 'none' && kind !== 'element' && selectedIndex === undefined) || (usesElement && project.sample.elementProfiles.length === 0)
 
-  const add = () => {
-    const parameter = createFitParameter(
-      project,
-      target,
-      kind === 'none' || kind === 'element' ? null : (selectedIndex ?? null),
-      usesElement ? elementIndex : null,
-    )
-    edit((p) => void p.fit.parameters.push(parameter))
-  }
+  const cell = { target, index: selectedIndex ?? null, elementIndex: usesElement ? elementIndex : null }
+  const add = () => dispatch({ type: 'updateProject', update: p => addFitParameter(p, cell) })
 
   return (
     <Group title="Add parameter">
@@ -181,7 +176,7 @@ function AddFitParameter() {
         </Field>
       )}
       <ButtonRow>
-        <button type="button" onClick={add} disabled={missing}>
+        <button type="button" onClick={add} disabled={missing || cellIsFitted(project, cell)}>
           Add
         </button>
       </ButtonRow>
@@ -228,7 +223,7 @@ export function FitParametersSection() {
                     <NumberCell label="upper bound" disabled={fitStatus.running} value={parameter.upperBound} onCommit={(v) => edit((p) => void (p.fit.parameters[i].upperBound = v))} />
                   </td>
                   <td>
-                    <button type="button" className="icon-button" aria-label={`remove ${fitParameterName(project, parameter)}`} onClick={() => edit((p) => void p.fit.parameters.splice(i, 1))}>
+                    <button type="button" className="icon-button" aria-label={`remove ${fitParameterName(project, parameter)}`} onClick={() => dispatch({ type: 'updateProject', update: p => removeFitParameter(p, i) })}>
                       ×
                     </button>
                   </td>

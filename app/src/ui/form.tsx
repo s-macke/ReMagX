@@ -33,12 +33,13 @@ interface NumberFieldProps {
   unit?: string
   min?: number
   integer?: boolean
+  disabled?: boolean
 }
 
-export function NumberField({ label, value, onChange, unit, min, integer, sliderTarget }: NumberFieldProps) {
+export function NumberField({ label, value, onChange, unit, min, integer, sliderTarget, disabled }: NumberFieldProps) {
   return (
     <Field label={label} unit={unit}>
-      <NumberCell sliderTarget={sliderTarget} label={label} value={value} min={min} onCommit={(v) => onChange(integer ? Math.round(v) : v)} />
+      <NumberCell sliderTarget={sliderTarget} label={label} value={value} min={min} disabled={disabled} onCommit={(v) => onChange(integer ? Math.round(v) : v)} />
     </Field>
   )
 }

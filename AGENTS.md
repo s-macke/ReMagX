@@ -575,6 +575,12 @@ leave A1–A5 open.
   tests, lint/build, 18 Chromium checks, inventory, 33 native tests and the
   native dataset and fit-curve comparisons pass.
 
+- [x] **10, 11, 18 — Restore working fit and resolution controls.**
+  New optimizer rows use target-specific limits. Additional Fit Parameters
+  and the parameter list stay synchronized. Saved flags without rows are
+  explained. Disabled legacy resolution settings retain their stored values.
+  581 app tests, lint/build, inventory and six Chromium checks pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

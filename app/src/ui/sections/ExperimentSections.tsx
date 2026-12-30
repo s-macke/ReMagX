@@ -96,18 +96,15 @@ export function ResolutionSection() {
     <>
       <Group title="Angular resolution">
         <NumberField label="FWHM of Gaussian" unit="1/Å" min={0} value={r.angularFwhm} onChange={(v) => edit((p) => void (p.experiment.resolution.angularFwhm = v))} />
-        <NumberField label="number of points" min={1} integer value={r.angularPoints} onChange={(v) => edit((p) => void (p.experiment.resolution.angularPoints = v))} />
+        <NumberField label="number of points" disabled value={r.angularPoints} onChange={() => {}} />
         <CheckboxField label="fast convolution" checked={r.fastConvolution} onChange={(v) => edit((p) => void (p.experiment.resolution.fastConvolution = v))} />
       </Group>
-      <Group title="Energy resolution (only energy scan)">
+      <Group title="Energy resolution">
         <NumberField label="FWHM of Gaussian" unit="eV" min={0} value={r.energyFwhm} onChange={(v) => edit((p) => void (p.experiment.resolution.energyFwhm = v))} />
-        <NumberField label="number of points" min={1} integer value={r.energyPoints} onChange={(v) => edit((p) => void (p.experiment.resolution.energyPoints = v))} />
-        <CheckboxField
-          label="fast convolution"
-          checked={r.energyFastConvolution}
-          onChange={(v) => edit((p) => void (p.experiment.resolution.energyFastConvolution = v))}
-        />
+        <NumberField label="number of points" disabled value={r.energyPoints} onChange={() => {}} />
+        <CheckboxField label="fast convolution" disabled checked={r.energyFastConvolution} onChange={() => {}} />
       </Group>
+      <Note>Disabled settings are saved for compatibility. Exact convolution uses a fixed 19-point rule. Fast convolution applies only to angular resolution.</Note>
     </>
   )
 }

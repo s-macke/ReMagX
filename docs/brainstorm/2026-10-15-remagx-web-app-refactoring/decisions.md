@@ -1716,3 +1716,15 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   A 150,000-row file reached preview. Native/web comparisons passed 110
   dataset, 204 curve/error, 52 serial cases and 48 seven-candidate sequences.
   No acceptance threshold or original input was changed.
+
+- 2026-12-30 — Original comparison follow-up on 8dd5982, findings 10, 11 and 18.
+  Use the suggested limits and step from AddFitVariable for new supported
+  targets. Order reversed signed endpoints and keep the endpoints finite.
+  Existing parameter rows and edited limits are unchanged. Where no dataset
+  exists, use a neutral initial intensity scale of 1. The parameter list
+  determines the objective, so old checkbox flags alone prompt an explanation
+  without adding variables to an existing fit. Angular resolution at zero
+  finished with χ² = 0. A half-intensity measurement recovered scale 2 and
+  χ² below 1e-25 in Chromium. ResolutionFrame disables the two sample counts
+  and fast energy convolution. Both widths and angular fast mode remain active.
+  The numerical methods and fit-quality requirements are unchanged.
