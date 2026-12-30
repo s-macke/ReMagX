@@ -652,6 +652,14 @@ leave A1–A5 open.
   edit. All 598 app tests, lint/build, three Chromium tests and a delayed
   real-worker reply check pass.
 
+- [x] **23 — Save the film produced by fitted Lua parameters.**
+  Keep the winning script's changes to stored sample fields and script
+  parameters, including after Stop. Concurrent edits to those derived
+  fields survive. The guarded offset gives 9.5 Å and χ² = 0 immediately,
+  after autosave recovery and after JSON reload. All 601 app tests,
+  lint/build, three focused Chromium checks and the Chromium worker
+  comparisons pass.
+
 ### Updating this list
 
 Tick the concrete item in the commit that completes it and append evidence to the

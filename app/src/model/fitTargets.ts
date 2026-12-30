@@ -181,7 +181,7 @@ export function createFitParameter(project: Project, target: FitTargetKind, inde
 
 // Copy of the project that writes can be applied to: everything is copied except the measured
 // data columns, which fit parameters never change.
-function writableCopy(project: Project): Project {
+export function copyFitProject(project: Project): Project {
   return { ...structuredClone({ ...project, datasets: [] }), datasets: project.datasets.map((d) => ({ ...d })) }
 }
 
@@ -191,7 +191,7 @@ const sameTarget = (a: FitParameter, b: FitParameter) => a.target === b.target &
 // matching fit parameters. Parameters are matched by target, so edits made elsewhere in the
 // project (also during a running fit) are kept.
 export function applyFitValues(project: Project, parameters: FitParameter[], values: number[]): Project {
-  const result = writableCopy(project)
+  const result = copyFitProject(project)
   parameters.forEach((parameter, i) => {
     writeFitTarget(result, parameter, values[i])
     const entry = result.fit.parameters.find((p) => sameTarget(p, parameter))
@@ -214,7 +214,7 @@ export function implementFitVariable(project: Project, parameter: FitParameter, 
 
 // Legacy "Transfer all initial values to layer table".
 export function transferStartValuesToProject(project: Project): Project {
-  const result = writableCopy(project)
+  const result = copyFitProject(project)
   for (const parameter of result.fit.parameters) implementFitVariable(result, parameter, parameter.value)
   assertValidProject(result)
   return result
@@ -222,7 +222,7 @@ export function transferStartValuesToProject(project: Project): Project {
 
 // Legacy "Transfer all initial values from layer table".
 export function transferProjectValuesToStart(project: Project): Project {
-  const result = writableCopy(project)
+  const result = copyFitProject(project)
   for (const parameter of result.fit.parameters) {
     const value = readFitTarget(result, parameter)
     if (value !== undefined) parameter.value = value

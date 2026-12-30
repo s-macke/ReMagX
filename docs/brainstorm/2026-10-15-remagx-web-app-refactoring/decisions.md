@@ -1865,3 +1865,18 @@ D-60: [accepted] **Compound material belongs in Material Settings** (2026-10-31)
   A delayed Chromium worker reply with χ² = 0 could not replace the status
   after changing 10 Å to 20 Å. Retry gave 4.272932067425979e-9 and restoring
   10 Å gave zero. No objective or optimizer change.
+
+- 2026-12-30 — Follow-up on 10c507d, finding 23. CFit.cpp prepares the
+  output film by running the script in CMultiFit::Error. Unit1.cpp copies
+  the resulting film into the editor. A fit of par[0] can therefore set
+  additional layer values even when the script only writes at renewocs = 1.
+  Record changes at the boundary of each hook in the serial fit and take
+  a snapshot with the best evaluated candidate. Preserve concurrent edits
+  to derived fields and keep the raw optimizer inputs separately. Exclude
+  dataset context and automatic optical refreshes outside the hook.
+  A synthetic optimum at −0.5 gives a 9.5 Å layer and χ² = 0, as in the
+  fixed 2.6 objective and Lua-enabled terminal. Both physical and script
+  targets pass Chromium Undo/Redo, save, recovery and re-evaluation checks.
+  A stopped Wasmoon fit with a worse last evaluation kept the winning
+  derived values. Invalid output leaves the current project unchanged.
+  No optimizer, objective, script API or tolerance changes.

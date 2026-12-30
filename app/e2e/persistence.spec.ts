@@ -270,7 +270,7 @@ test('keyboard file commands finish a number edit, Escape discards it and Open s
   await expect(cell).toHaveValue('90')
 })
 
-test('a scripted fit saves an evaluated film, preserves the raw variable and restores the winning score', async ({ page }) => {
+for (const target of ['thickness', 'scriptParameter'] as const) test(`a scripted fit of ${target} saves the evaluated film and restores the winning score`, async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'showOpenFilePicker', { value: undefined })
     Object.defineProperty(window, 'showSaveFilePicker', { value: undefined })
@@ -278,13 +278,14 @@ test('a scripted fit saves an evaluated film, preserves the raw variable and res
   await page.goto('/')
   const p = createDefaultProject()
   p.sample.layers[1].thickness = 0
-  p.scripts.beforeCalculation = 'if renewocs == 1 then thickness[1] = 10 + thickness[1] end'
+  if (target === 'scriptParameter') p.scripts.parameters = [0]
+  p.scripts.beforeCalculation = `if renewocs == 1 then thickness[1] = 10 + ${target === 'thickness' ? 'thickness[1]' : 'par[0]'} end`
   p.datasets = [{ title: '9.5 Å', comment: '', sourceFile: '', energy: p.experiment.energy,
     angularResolution: 0, energyShift: 0, qzShift: 0, intensityScale: 1, intensityOffset: 0, active: true,
     errorWeight: 1, polarization: p.experiment.polarization, columns: { qz: [.03, .04, .05],
       reflectivity: [.5431239161851257, .34574026180499917, .20046034264601667] } }]
   p.activeDatasetIndex = 0
-  p.fit.parameters = [{ target: 'thickness', index: 1, elementIndex: null, lowerBound: -1, upperBound: 1, value: 0, step: .05 }]
+  p.fit.parameters = [{ target, index: target === 'thickness' ? 1 : 0, elementIndex: null, lowerBound: -1, upperBound: 1, value: 0, step: .05 }]
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Open… (Ctrl+O)' }).click()
   await (await chooser).setFiles({ name: 'scripted.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(p)) })
@@ -297,11 +298,27 @@ test('a scripted fit saves an evaluated film, preserves the raw variable and res
   await fit()
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.locator('#section-fit-start-stop')).toContainText('Finished after')
+  const score = page.locator('.fit-status dd').last()
+  await expect(score).toHaveText('0')
+  const verifyScore = async () => {
+    await fit()
+    await page.getByRole('button', { name: 'χ²', exact: true }).click()
+    await expect(page.locator('#section-fit-start-stop')).toContainText('χ² of the current parameters')
+    await expect(score).toHaveText('0')
+  }
+  await verifyScore()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save (Ctrl+S)' }).click()
-  const saved = JSON.parse(await readFile(await (await download).path(), 'utf8'))
+  const buffer = await readFile(await (await download).path())
+  const saved = JSON.parse(buffer.toString('utf8'))
   expect(saved.sample.layers[1].thickness).toBe(9.5)
   expect(saved.fit.parameters[0].value).toBe(-.5)
+  if (target === 'scriptParameter') expect(saved.scripts.parameters).toEqual([-.5])
+  const cell = page.getByRole('textbox', { name: 'thickness of layer 1', exact: true })
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click()
+  await expect(cell).toHaveValue('0')
+  await page.getByRole('button', { name: 'Redo (Ctrl+Y)' }).click()
+  await expect(cell).toHaveValue('9.5')
   await expect.poll(() => page.evaluate(() => new Promise<number>(resolve => {
     const db = indexedDB.open('remagx')
     db.onsuccess = () => {
@@ -310,11 +327,14 @@ test('a scripted fit saves an evaluated film, preserves the raw variable and res
     }
   }))).toBe(9.5)
   await page.reload()
-  await expect(page.getByRole('textbox', { name: 'thickness of layer 1', exact: true })).toHaveValue('9.5')
-  await fit()
-  await page.getByRole('button', { name: 'χ²', exact: true }).click()
-  await expect(page.locator('#section-fit-start-stop')).toContainText('χ² of the current parameters')
-  await expect(page.locator('.fit-status dd').last()).toHaveText('0')
+  await expect(cell).toHaveValue('9.5')
+  await verifyScore()
+  const reopen = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Open… (Ctrl+O)' }).click()
+  await (await reopen).setFiles({ name: 'fitted.json', mimeType: 'application/json', buffer })
+  await expect(page.locator('.menu-bar__file')).toHaveText('fitted.json')
+  await verifyScore()
+  if (target === 'scriptParameter') return
   await page.getByRole('button', { name: /^Parameters \(/ }).click()
   await page.getByRole('button', { name: 'Values → table' }).click()
   await expect(page.getByRole('alert')).toContainText('sample.layers.1.thickness')

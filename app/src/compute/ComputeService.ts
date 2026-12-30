@@ -1,4 +1,5 @@
 import type { ScriptProgram, ScriptExecutionResult } from '../model/manualScript'
+import type { FitScriptChanges } from '../model/fitScriptChanges'
 import type { ElementConversion } from '../model/materialElements'
 // The interface between the UI and the numerics (D-7, D-12, D-33). The UI depends only on
 // ComputeService; today it is backed by a Web Worker running the TypeScript mock engine, later
@@ -101,6 +102,8 @@ export interface FitResult {
   scriptMessages?: string[]
   // Real fits report exactly which dataset fields were fitted. Absent for the mock.
   datasetUpdates?: FitDatasetUpdate[]
+  // Persisted fields changed by Lua up to the winning evaluation.
+  scriptChanges?: FitScriptChanges
   project: Project // evaluated best snapshot; may include calculation context changed during a real fit
   values: number[] // best value of each fit parameter, same order as project.fit.parameters
   chi2: number

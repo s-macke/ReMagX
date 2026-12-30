@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { createDefaultProject } from './defaults'
+import { createDefaultProject, createDepthProfileFunction } from './defaults'
+import { trackFitScriptChanges } from './fitScriptChanges'
 import { createFitParameter } from './fitTargets'
 import { mergeFitResult } from './mergeFitResult'
 import type { FitResult } from '../compute/ComputeService'
@@ -92,4 +93,45 @@ it('separates the evaluated film from script inputs without copying incidental c
   expect(merged.sample.layers[2].thickness).toBe(current.sample.layers[2].thickness)
   result.project.sample.layers[1].thickness = -.5
   expect(() => mergeFitResult(current, source, result)).toThrow('sample.layers.1.thickness')
+})
+
+it('merges scripted profiles, layer metadata and element slabs without copying optical refreshes', () => {
+  const { source, result } = fixture()
+  source.scripts.beforeCalculation = '-- hook'
+  source.sample.depthProfileFunctions = [createDepthProfileFunction()]
+  source.sample.elementProfiles = [{ element: 'Fe', f1: 26, f2: 1, f1Mag: 0, f2Mag: 0,
+    slabs: [{ thickness: 4, roughness: 1, density: .12 }] }]
+  const current = { ...source, sample: structuredClone(source.sample) }
+  current.sample.elementProfiles[0].slabs[0].roughness = 5
+  const calculated = structuredClone(source)
+  calculated.sample.layers[2].delta = .123
+  calculated.sample.elementProfiles[0].f1 = 21
+  const script = trackFitScriptChanges((input, opticalState) => {
+    const project = structuredClone(input)
+    Object.assign(project.sample.layers[2], { density: 3, material: 'Co', opticalTable: 'film' })
+    project.sample.depthProfileFunctions[0].width = 13
+    project.sample.elementProfiles[0].f2Mag = .1
+    Object.assign(project.sample.elementProfiles[0].slabs[0], { thickness: 7, roughness: 2 })
+    return { project, opticalState }
+  })
+  const { project } = script.hook(calculated, { layers: calculated.sample.layers, dielectricTensors: [], cursors: new Map() })
+  const merged = mergeFitResult(current, source, { ...result, project, scriptChanges: script.snapshot() })
+  expect(merged.sample.layers[2]).toMatchObject({ density: 3, material: 'Co', opticalTable: 'film', delta: source.sample.layers[2].delta })
+  expect(merged.sample.elementProfiles[0]).toMatchObject({ f1: 26, f2Mag: .1, slabs: [{ thickness: 7, roughness: 5, density: .12 }] })
+  expect(merged.sample.depthProfileFunctions[0].width).toBe(13)
+  expect(current.sample.elementProfiles[0].slabs[0].thickness).toBe(4)
+})
+
+it('rejects invalid derived dimensions atomically even if the fitted parameter is valid', () => {
+  const { source, current, result } = fixture()
+  source.scripts.beforeCalculation = 'thickness[2] = -1'
+  const script = trackFitScriptChanges((input, opticalState) => {
+    const project = structuredClone(input)
+    project.sample.layers[2].thickness = -1
+    return { project, opticalState }
+  })
+  script.hook(source, { layers: source.sample.layers, dielectricTensors: [], cursors: new Map() })
+  const before = structuredClone(current)
+  expect(() => mergeFitResult(current, source, { ...result, scriptChanges: script.snapshot() })).toThrow('sample.layers.2.thickness')
+  expect(current).toEqual(before)
 })

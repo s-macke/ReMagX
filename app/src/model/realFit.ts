@@ -11,6 +11,7 @@ import { refreshPartialCompoundOptics, type SerialOpticalState } from './refresh
 import { refreshElementOptics } from './refreshElementOptics'
 import { addFitRegularization } from './fitRegularization'
 import { HC_EV_ANGSTROM } from './units'
+import { trackFitScriptChanges } from './fitScriptChanges'
 
 export interface SimplexProgress {
   parameters: Float64Array
@@ -74,10 +75,11 @@ export function runRealFit(project: Project, tables: OpticalTable[],
   let opticalState: SerialOpticalState = { ...(initialOpticalState ?? { layers: project.sample.layers,
     dielectricTensors: project.sample.layers.map(() => null), cursors: new Map() }),
     layerDepths: copyLayerDepths(project, initialOpticalState?.layerDepths) }
-  const scripted = project.scripts.enabled && project.scripts.beforeCalculation.trim()
+  const script = project.scripts.enabled && project.scripts.beforeCalculation.trim() && beforeCalculation
+    ? trackFitScriptChanges(beforeCalculation) : undefined
   const runHook = (renew: number, nestedSession: ScriptSessionLifetime = 'existing') => {
-    if (!scripted || !beforeCalculation) return
-    const result = beforeCalculation(current, opticalState, renew, nestedSession)
+    if (!script) return
+    const result = script.hook(current, opticalState, renew, nestedSession)
     current = result.project
     opticalState = result.opticalState
   }
@@ -129,7 +131,7 @@ export function runRealFit(project: Project, tables: OpticalTable[],
         preview = { datasetIndex: index, scan, beams, measurement, qz: curve.qz, ...(curve.energy ? { energy: curve.energy } : {}),
           reflectivityPlus: curve.reflectivityPlus, reflectivityMinus: curve.reflectivityMinus, asymmetry: curve.asymmetry }
       }
-    }, beforeCalculation)
+    }, script?.hook)
     current = evaluated.project
     opticalState = evaluated.opticalState ?? opticalState
     const error = addFitRegularization(evaluated.error, project.fit.occamQ, regularizationReference, candidate.values)
@@ -140,6 +142,7 @@ export function runRealFit(project: Project, tables: OpticalTable[],
       const datasetUpdates: FitDatasetUpdate[] = Array.from(touched, ([index, fields]) => ({ index,
         values: Object.fromEntries(Array.from(fields, field => [field, current.datasets[index][field]])) }))
       best.result = { ...(project.fit.occamQ !== 0 ? { regularizationReference: regularizationReference.slice() } : {}),
+        ...(script ? { scriptChanges: script.snapshot() } : {}),
         datasetUpdates, project: current, values: candidate.values.slice(), chi2: error, iterations: 0, stopped: false }
     }
     return error

@@ -7,6 +7,7 @@ import { createBeforeCalculation } from '../src/compute/lua/beforeCalculation'
 import { createDefaultProject, createLayer } from '../src/model/defaults'
 import type { Dataset } from '../src/model/project'
 import type { RealEngine } from '../src/compute/realEngine'
+import { mergeFitResult } from '../src/model/mergeFitResult'
 import { runRealFit, type RealMinimizer } from '../src/model/realFit'
 
 function fixture() {
@@ -61,11 +62,58 @@ it('runs persistent Lua initialization, objective renewal and serial dataset hoo
     expect(result.project.sample.layers[0].delta).toBeCloseTo(.014, 14)
     expect(result.project.scripts.enabled).toBe(true)
     expect(result.project.sample.layers[1].thickness).toBe(15)
+    const merged = mergeFitResult(project, project, result)
+    expect(merged.sample.layers[1].thickness).toBe(15)
+    expect(merged.sample.layers[0].delta).toBe(result.project.sample.layers[0].delta)
+    expect(merged.calculation.epsilon).toBe(initialEpsilon)
+    expect(merged.experiment.energy).toBe(project.experiment.energy)
     expect(engine.calculate).toHaveBeenCalledTimes(4)
     expect(project).toEqual(before)
   } finally { session.close() }
 })
 
+
+it('merges the winning Lua output on Stop and keeps concurrent edits and raw script parameters', async () => {
+  const { project, engine } = fixture()
+  project.sample.layers = [createLayer({ delta: .01 }), createLayer({ thickness: 0 }), createLayer()]
+  project.calculation.automaticOpticalConstants = false
+  project.scripts.enabled = true
+  project.scripts.parameters = [0, 0]
+  project.scripts.beforeCalculation = `if renewocs == 1 then
+    thickness[1] = 10 + par[0]
+    sigma[1] = 3 + par[0]
+    maggamma[1] = 90 + par[0]
+    par[1] = 2 * par[0]
+  end`
+  project.fit.parameters = [{ target: 'scriptParameter', index: 0, elementIndex: null, lowerBound: -1, upperBound: 1, value: 0, step: .05 }]
+  const before = structuredClone(project)
+  engine.dielectricTensor = () => ({ values: new Float64Array(18), anisotropic: false })
+  vi.mocked(engine.fitError).mockReturnValueOnce({ error: 0, accepted: 1 }).mockReturnValueOnce({ error: 0, accepted: 1 })
+  const runtime = createLuaRuntime(fileURLToPath(new URL('../node_modules/wasmoon/dist/glue.wasm', import.meta.url)))
+  const session = await runtime.createSession()
+  try {
+    const minimize: RealMinimizer = ({ objective }) => {
+      const best = new Float64Array([-10])
+      const value = objective(best)
+      expect(value).toBe(0)
+      expect(objective(new Float64Array([10]))).toBe(2)
+      return { termination: 'stopped', parameters: best, value, iterations: 1, evaluations: 2 }
+    }
+    const result = runRealFit(project, [], engine, minimize, vi.fn(), undefined, createBeforeCalculation(session, engine, []))
+    expect(result.stopped).toBe(true)
+    const current = { ...project, sample: structuredClone(project.sample) }
+    current.sample.layers[1].roughness = 8
+    current.sample.layers[1].magnetization.phi = 27
+    const edited = structuredClone(current)
+    const saved = mergeFitResult(current, project, structuredClone(result))
+    expect(saved.sample.layers[1]).toMatchObject({ thickness: 9.5, roughness: 8, magnetization: { gamma: 89.5, phi: 27 } })
+    expect(saved.scripts.parameters).toEqual([-.5, -1])
+    expect(saved.fit.parameters[0].value).toBe(-.5)
+    expect(mergeFitResult(project, project, result).sample.layers[1].roughness).toBe(2.5)
+    expect(current).toEqual(edited)
+    expect(project).toEqual(before)
+  } finally { session.close() }
+})
 
 it('standalone chi2 uses fresh Lua globals but carries film state and table resolution across datasets', async () => {
   const { project, engine } = fixture()
